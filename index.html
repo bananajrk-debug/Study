@@ -10,19 +10,22 @@
 <style>
 :root{--ink:#1f1d3a;--mute:#6b6889;--bg:#f2efff;--card:#fff;--line:#e3def7;--pri:#3b2fd6;--pri2:#2b2d6e;--acc:#ffd23f;--me:#ff6b3d;--op:#2f7bff;--ok:#18a058;--bad:#e5484d;color-scheme:light}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Maru Gothic","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;-webkit-tap-highlight-color:transparent;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--pri);outline-offset:2px}
-#app{max-width:560px;margin:0 auto;min-height:100vh;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
-.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--pri2);color:#fff}
+#app{position:fixed;left:0;right:0;top:0;height:100vh;height:var(--app-h,100dvh);display:flex;flex-direction:column}
+.top{flex:none;z-index:20;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--pri2);color:#fff}
+.topin{max-width:560px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px}
+#main{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .logo{font-weight:900;font-size:21px;letter-spacing:.02em;border:0;background:none;color:#fff;padding:0}
 .logo span{color:var(--acc)}
 .stone{display:flex;align-items:center;gap:6px;background:#ffffff22;border-radius:999px;padding:4px 14px 4px 6px;font-weight:900;font-variant-numeric:tabular-nums}
 .gem{width:22px;height:22px;flex:none}
-main{padding:14px}
-.tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#view{max-width:560px;margin:0 auto;padding:14px 14px 28px}
+.tabs{flex:none;z-index:20;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.kb .tabs{display:none}
 .tabs div{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 .tabs button{min-height:62px;border:0;background:none;font-size:12px;font-weight:700;color:var(--mute);display:grid;place-items:center;align-content:center;gap:2px}
 .tabs svg{width:25px;height:25px}
@@ -68,7 +71,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri)}
 </head>
 <body>
 <div id="app">
-<header class="top"><button class="logo" data-act="nav" data-s="home">マナ<span>バト</span></button><div class="stone" id="stoneBox"></div></header>
+<header class="top"><div class="topin"><button class="logo" data-act="nav" data-s="home">マナ<span>バト</span></button><div class="stone" id="stoneBox"></div></div></header>
 <style>
 /* ホーム */
 .today{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;background:var(--pri2);color:#fff}
@@ -85,9 +88,9 @@ details.card summary{font-weight:900;cursor:pointer;min-height:32px}
 .switch{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0;font-weight:700;font-size:15px}
 .switch input{width:24px;height:24px}
 </style>
-<main id="view"></main>
-</div>
+<main id="main"><div id="view"></div></main>
 <nav class="tabs"><div id="tabs"></div></nav>
+</div>
 <div id="overlay"></div>
 <div id="toast"></div>
 <style>
@@ -124,6 +127,8 @@ details.card summary{font-weight:900;cursor:pointer;min-height:32px}
 .opt.wrong{border-color:var(--bad);background:#fdecec;color:var(--bad);text-decoration:line-through}
 .inrow{display:flex;gap:8px}
 .inrow input{flex:1}
+.inrow input.done.ok{border-color:var(--ok);background:#f1fbf5}
+.inrow input.done.ng{border-color:var(--bad);background:#fff5f5}
 .fb{margin-top:14px;padding:12px 14px;border-radius:14px;font-size:16px}
 .fb.ok{background:#e8f7ee;color:#0d6b3a}
 .fb.ng{background:#fdecec;color:#b4232a}
@@ -148,6 +153,7 @@ details.card summary{font-weight:900;cursor:pointer;min-height:32px}
 .edlist li::before{content:counter(q);font-weight:900;color:var(--pri);font-size:13px}
 .edrow{display:grid;gap:6px;margin-top:4px}
 .edrow .ans{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.edrow input.alt{min-height:40px;font-size:14px;padding:6px 12px;background:#fcfbff}
 .edrow .ans button{min-width:64px;border-radius:12px;border:2px solid #f6c9cb;background:#fff;color:var(--bad);font-weight:900}
 .src{font-size:13px;color:var(--mute);margin:6px 0 0;line-height:1.5}
 .src b{color:var(--ink)}
@@ -254,7 +260,7 @@ table.rules td:last-child{text-align:right;font-weight:900;white-space:nowrap;fo
 .result.win h2{color:var(--me)}.result.lose h2{color:var(--op)}
 .result ul{list-style:none;padding:0;margin:12px 0;text-align:left}
 .result li{display:flex;justify-content:space-between;padding:8px 2px;border-top:1px solid var(--line);font-weight:700}
-#toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;display:grid;gap:6px;width:min(92vw,420px);pointer-events:none}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;display:grid;gap:6px;width:min(92vw,420px);pointer-events:none}
 #toast div{background:var(--ink);color:#fff;border-radius:14px;padding:10px 14px;font-weight:700;font-size:14px;box-shadow:0 6px 20px #0003;animation:tin .25s ease-out}
 #toast div.good{background:var(--ok)}#toast div.bad{background:var(--bad)}#toast div.sp{background:var(--pri)}
 @keyframes tin{from{transform:translateY(10px);opacity:0}}
@@ -372,7 +378,15 @@ function closeModal() { $('#overlay').innerHTML = ''; }
 const GEM = '<svg class="gem" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10l5 6-10 12L2 9z" fill="#8f7bff"/><path d="M7 3l5 6 5-6M2 9h20M12 9v12" stroke="#fff" stroke-opacity=".55" stroke-width="1.3" fill="none"/><path d="M7 3h10l5 6H2z" fill="#c6bbff" opacity=".6"/></svg>';
 
 // 入力式の判定（＝・の有無や「条約」「朝」などの省略はOK）
-const norm = t => String(t).normalize('NFKC').replace(/[\s＝=・･、,.。「」『』\-ー－]/g, '').replace(/ヶ/g, 'カ').toLowerCase();
+// 漢数字を数字に（「第一次」と「第1次」、「二十一カ条」と「21カ条」を同じとみなす）
+const KN = { 〇: 0, 零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }, KU = { 十: 10, 百: 100, 千: 1000 };
+const kanjiNum = t => t.replace(/[〇零一二三四五六七八九十百千]+/g, m => {
+  if (!/[十百千]/.test(m)) return m.split('').map(c => KN[c]).join('');
+  let sum = 0, cur = 0;
+  for (const c of m) { if (c in KN) cur = KN[c]; else { sum += (cur || 1) * KU[c]; cur = 0; } }
+  return String(sum + cur);
+});
+const norm = t => kanjiNum(String(t).normalize('NFKC')).replace(/[\s＝=・･、,.。「」『』\-ー－]/g, '').replace(/ヶ/g, 'カ').toLowerCase();
 const SUF = ['条約', '朝', '運動', '案', '内閣', '軍港', '戦線', '作戦', '布告', '市場', '権益', 'の軍縮', '共和国', '革命', '年', '会議'];
 function accepts(a) {
   const set = new Set(), add = t => { t = norm(t); if (t) set.add(t); };
@@ -382,6 +396,10 @@ function accepts(a) {
   return set;
 }
 const judge = (given, a) => accepts(a).has(norm(given));
+const answersOf = q => [q.a, ...(Array.isArray(q.alt) ? q.alt : [])].filter(Boolean);
+const judgeQ = (given, q) => answersOf(q).some(a => judge(given, a));
+const altHTML = q => (q.alt && q.alt.length ? `<br><small>別解：${q.alt.map(esc).join('、')}</small>` : '');
+const splitAlt = v => String(v || '').split(/[、,，\/／]/).map(s => s.trim()).filter(Boolean).slice(0, 5);
 
 /* =========================================================
    モンスター
@@ -555,14 +573,14 @@ const TABS = [
 ];
 function go(screen, param = null) {
   if (UI.screen === 'battle' && screen !== 'battle' && UI.battle.phase !== 'setup') { leaveBattle(); }
-  UI.screen = screen; UI.param = param; render(); window.scrollTo(0, 0);
+  UI.screen = screen; UI.param = param; render(); $('#main').scrollTop = 0;
 }
 function render() {
   $('#stoneBox').innerHTML = `${GEM}<span>${S.stones}</span>`;
   $('#tabs').innerHTML = TABS.map(([id, label, ic]) => `<button data-act="nav" data-s="${id}" ${UI.screen === id || (UI.screen === 'mon' && id === 'home') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${label}</button>`).join('');
   const v = { home: vHome, mon: vMon, study: vStudy, make: vMake, gacha: vGacha, battle: vBattle }[UI.screen] || vHome;
   $('#view').innerHTML = v();
-  if (UI.screen === 'study' && UI.study && UI.study.cur && !UI.study.ans && UI.study.mode === 'input') { const i = $('#stIn'); if (i) i.focus({ preventScroll: true }); }
+  if (UI.screen === 'study' && UI.study && UI.study.cur && UI.study.mode === 'input') { const i = $('#stIn'); if (i) { i.focus({ preventScroll: true }); if (UI.study.ans) i.select(); } }
 }
 
 /* ---------- ホーム ---------- */
@@ -637,12 +655,12 @@ function vStudy() {
   if (st.mode === 'choice') {
     body = `<div class="opts">${st.opts.map(o => { let c = ''; if (a) { if (o === q.a) c = 'right'; else if (o === a.given) c = 'wrong'; } return `<button class="opt ${c}" data-act="stPick" data-o="${esc(o)}" ${a ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>`;
   } else {
-    body = `<form class="inrow" data-form="stInput"><input id="stIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="答えを入力" ${a ? 'disabled' : ''} value="${a ? esc(a.given) : ''}"><button class="btn" ${a ? 'disabled' : ''}>答える</button></form>${a ? '' : '<div class="row"><button class="btn ghost" data-act="stGiveup">わからない</button></div>'}`;
+    body = `<form class="inrow" data-form="stInput"><input id="stIn" class="${a ? (a.correct ? 'done ok' : 'done ng') : ''}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="${a ? 'next' : 'done'}" placeholder="${a ? 'エンターで次へ' : '答えを入力'}" value="${a ? esc(a.given) : ''}"><button class="btn">${a ? '次へ' : '答える'}</button></form>${a ? '<p class="note" style="margin:6px 2px 0">エンターでも次へ進めます</p>' : '<div class="row"><button class="btn ghost" data-act="stGiveup">わからない</button></div>'}`;
   }
   let fb = '';
   if (a) {
-    fb = `<div class="fb ${a.correct ? 'ok' : 'ng'}"><b>${a.correct ? '正解！' : 'ざんねん'}</b>　答え：<b>${esc(q.a)}</b>${gainHTML(a.res)}</div>
-      <div class="row">${!a.correct && st.mode === 'input' && a.given && !a.fixed ? '<button class="btn ghost" data-act="stFix">正解にする（経験値なし）</button>' : ''}<button class="btn" data-act="stNext">次へ</button></div>`;
+    fb = `<div class="fb ${a.correct ? 'ok' : 'ng'}"><b>${a.correct ? '正解！' : 'ざんねん'}</b>　答え：<b>${esc(q.a)}</b>${altHTML(q)}${gainHTML(a.res)}</div>
+      <div class="row">${!a.correct && st.mode === 'input' && a.given && !a.fixed ? '<button class="btn ghost" data-act="stFix">正解にする（別解に登録・経験値なし）</button>' : ''}${st.mode === 'choice' ? '<button class="btn" data-act="stNext">次へ（エンター）</button>' : ''}</div>`;
   }
   return `<section class="card qcard"><div class="qtop"><span>${st.i + 1} / ${st.queue.length}・${st.mode === 'choice' ? '選択式' : '入力式'}</span><span>+${st.xp} XP</span><button class="quit" data-act="stBack">やめる</button></div><p class="qt">${esc(q.q)}</p>${body}${fb}</section>`;
 }
@@ -682,6 +700,7 @@ function vMake() {
       ${photos.length ? `<div class="thumbs">${photos.map((f, k) => `<button class="thumb" data-act="zoom" data-k="${k}" aria-label="写真を大きく見る"><img src="${f.src}" alt="元の写真${k + 1}"></button>`).join('')}</div><p class="note" style="margin-top:0">写真をタップすると大きく見られます</p>` : ''}
       <p class="note">読みまちがいがあれば直してください。「元の文」と見比べて、まちがった問題は削除してください。${need ? `<br><b style="color:var(--bad)">答えが空の問題が ${need} 問あります（空のままだと保存されません）</b>` : ''}</p>
       <ol class="edlist">${mk.items.map((it, k) => `<li class="${String(it.a || '').trim() ? '' : 'need'}"><div class="edrow"><textarea data-inp="edQ" data-k="${k}" placeholder="問題文">${esc(it.q)}</textarea><div class="ans"><input data-inp="edA" data-k="${k}" value="${esc(it.a)}" placeholder="${it.cands ? '答え（候補から選ぶか入力）' : '答え'}"><button data-act="edDel" data-k="${k}" aria-label="この問題を削除">削除</button></div>
+        <input class="alt" data-inp="edAlt" data-k="${k}" value="${esc((it.alt || []).join('、'))}" placeholder="別解（あれば。「、」で区切って複数OK）" aria-label="別解">
         ${it.cands ? `<div class="cands">${it.cands.map(c => `<button class="chip" data-act="edCand" data-k="${k}" data-v="${esc(c)}" aria-pressed="${it.a === c}">${esc(c)}</button>`).join('')}${ansOpts(it.sec) ? `<select data-chg="edPick" data-k="${k}" aria-label="ほかの答えから選ぶ"><option value="">ほかの答えから選ぶ</option>${ansOpts(it.sec)}</select>` : ''}</div>` : ''}
         </div>${it.src ? `<p class="src"><b>元の文</b>　${esc(it.src)}</p>` : ''}</li>`).join('')}</ol>
       <button class="btn ghost" data-act="edAdd" style="width:100%">＋ 問題を追加</button>
@@ -695,7 +714,7 @@ function vMake() {
     <label class="f">科目<select data-chg="mkSubj">${subjOptions(mk.subj)}</select></label>
     <label class="f">セットの名前<input data-inp="mkName" value="${esc(mk.name)}" placeholder="${esc(mk.subj)}・${dstr().slice(5).replace('-', '/')}" maxlength="40"></label>
     <div class="photos">${mk.images.map((f, k) => `<div class="ph${f.pdf ? ' pdf' : ''}">${f.pdf ? `<b>PDF</b><small>${esc(f.name)}</small>` : `<img src="${f.src}" alt="写真${k + 1}">`}<button data-act="mkRm" data-k="${k}" aria-label="外す">×</button></div>`).join('')}${mk.images.length < 4 ? `<label class="addph">＋写真<br>・PDF<input type="file" accept="image/*,application/pdf,.pdf" multiple data-chg="mkFile" hidden></label>` : ''}</div>
-    ${mk.images.some(f => f.pdf) ? `<label class="f">PDFのページ（例：1-4　空欄なら全部）<input data-inp="mkPages" value="${esc(mk.pages || '')}" inputmode="numeric" placeholder="1-4"></label>` : ''}
+    ${mk.images.some(f => f.pdf) ? `<label class="f">読み取るページ（空欄なら全部）<input data-inp="mkPages" value="${esc(mk.pages || '')}" placeholder="例：1-4　または　26-29"></label><p class="note" style="margin-top:-4px">PDFの何枚目か（1-4）でも、プリントに印刷されたページ番号（26-29）でもOK。「〜」「から」や全角数字でも読めます。</p>` : ''}
     <div class="notebox"><p><b>PDF（おすすめ）</b>　空欄（①など）と解答欄の答えを番号で組み合わせて、自動で問題にします。</p><p><b>写真</b>　文字を読み取って問題の形にします。番号の読みまちがいが起きやすいので、答えは候補から選ぶか入力します。</p><p>どちらも、書かれていない問題は作りません。</p></div>
     <button class="btn big" data-act="mkGen" ${mk.images.length ? '' : 'disabled'} style="margin-top:12px">読み取って一問一答を作る</button>
     <div class="row"><button class="btn ghost" data-act="mkManual">手入力で作る</button><button class="btn ghost" data-act="demo">お試しセット</button></div></section>`;
@@ -732,7 +751,7 @@ function saveSet() {
   const line = SUBJ2LINE[mk.subj];
   const wasNew = !lineSets(line).length;
   const name = (mk.name || '').trim() || `${mk.subj}・${dstr().slice(5).replace('-', '/')}`;
-  const qs = items.map(it => ({ id: it.id || uid(), q: it.q.slice(0, 300), a: it.a.slice(0, 80), src: (it.src || '').slice(0, 200) }));
+  const qs = items.map(it => ({ id: it.id || uid(), q: it.q.slice(0, 300), a: it.a.slice(0, 80), alt: splitAlt((it.alt || []).join('、')).filter(x => x !== it.a).map(x => x.slice(0, 80)), src: (it.src || '').slice(0, 200) }));
   if (mk.editId) {
     const s = S.sets.find(x => x.id === mk.editId);
     if (s) { s.name = name; s.subj = mk.subj; s.line = line; s.qs = qs; delete S.doneSets[s.id]; }
@@ -930,7 +949,7 @@ function battleAnswer(correct, given, timeout) {
   if (!timeout) { res = record(a.q, b.line, correct, a.reversed ? 'choice' : a.kind); b.xp += res.xp; }
   document.querySelectorAll('#overlay .opt').forEach(el => { el.disabled = true; const o = el.dataset.o; if (o === (a.reversed ? a.q.q : a.q.a)) el.classList.add('right'); else if (o === given) el.classList.add('wrong'); });
   const f = $('#bqFb');
-  if (f) f.innerHTML = `<div class="fb ${correct ? 'ok' : 'ng'}"><b>${timeout ? '時間切れ' : correct ? '正解！' : 'ざんねん'}</b>　答え：<b>${esc(a.q.a)}</b>${res ? gainHTML(res) : ''}</div>`;
+  if (f) f.innerHTML = `<div class="fb ${correct ? 'ok' : 'ng'}"><b>${timeout ? '時間切れ' : correct ? '正解！' : 'ざんねん'}</b>　答え：<b>${esc(a.q.a)}</b>${altHTML(a.q)}${res ? gainHTML(res) : ''}</div>`;
   setTimeout(() => { if (B().ask === a) { closeModal(); B().ask = null; if (res) afterRecord(res); } }, correct ? 900 : 1700);
 }
 function battleOver(d) {
@@ -978,7 +997,14 @@ const ACT = {
   stBack: () => { const st = UI.study; UI.study = { line: st.line, set: st.set, mode: st.mode }; render(); },
   stPick: el => { const st = UI.study; if (st.ans) return; const o = el.dataset.o; studyAnswer(o === st.cur.a, o); },
   stGiveup: () => { if (!UI.study.ans) studyAnswer(false, ''); },
-  stFix: () => { const st = UI.study; if (!st.ans || st.ans.fixed) return; st.ans.fixed = true; st.ans.correct = true; st.right++; record(st.cur, st.line, true, 'manual'); st.ans.res = { xp: 0, stones: 0 }; render(); },
+  stFix: () => {
+    const st = UI.study; if (!st.ans || st.ans.fixed) return;
+    const given = (st.ans.given || '').trim();
+    st.ans.fixed = true; st.ans.correct = true; st.right++;
+    record(st.cur, st.line, true, 'manual');
+    if (given && !judgeQ(given, st.cur)) { st.cur.alt = [...(st.cur.alt || []), given].slice(0, 5); save(); toast(`「${given}」を別解に登録しました`, 'good'); }
+    st.ans.res = { xp: 0, stones: 0 }; render();
+  },
   stNext: () => { const st = UI.study; st.i++; studyLoadQ(); render(); },
   // 作る
   mkRm: el => { UI.make.images.splice(+el.dataset.k, 1); render(); },
@@ -1061,8 +1087,8 @@ const ACT = {
   bqGiveup: () => battleAnswer(false, '', false),
 };
 const FORMS = {
-  stInput: f => { const st = UI.study; if (st.ans) return; const v = f.querySelector('input').value.trim(); if (!v) return; studyAnswer(judge(v, st.cur.a), v); },
-  bqInput: f => { const a = B().ask; if (!a || a.done) return; const v = f.querySelector('input').value.trim(); if (!v) return; battleAnswer(judge(v, a.q.a), v, false); },
+  stInput: f => { const st = UI.study; if (st.ans) { ACT.stNext(); return; } const v = f.querySelector('input').value.trim(); if (!v) return; studyAnswer(judgeQ(v, st.cur), v); },
+  bqInput: f => { const a = B().ask; if (!a || a.done) return; const v = f.querySelector('input').value.trim(); if (!v) return; battleAnswer(judgeQ(v, a.q), v, false); },
   bJoin: f => {
     const code = f.querySelector('input').value.trim();
     if (!/^\d{5}$/.test(code)) return toast('5桁の数字を入れてね', 'bad');
@@ -1096,6 +1122,7 @@ const INP = {
   mkPages: el => { UI.make.pages = el.value; },
   edQ: el => { UI.make.items[+el.dataset.k].q = el.value; },
   edA: el => { UI.make.items[+el.dataset.k].a = el.value; },
+  edAlt: el => { UI.make.items[+el.dataset.k].alt = splitAlt(el.value); },
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
@@ -1104,10 +1131,29 @@ document.addEventListener('click', e => {
   if (el.disabled) return;
   ACT[el.dataset.act] && ACT[el.dataset.act](el, e);
 });
+// 選択式でも、答えたあとはエンターで次へ（キーボードがあるとき）
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || $('#overlay').innerHTML) return;
+  const st = UI.study;
+  if (UI.screen === 'study' && st && st.queue && st.ans && st.mode === 'choice' && st.i < st.queue.length) { e.preventDefault(); ACT.stNext(); }
+});
 document.addEventListener('pointerdown', e => { if (e.target.closest('[data-keepsel]')) e.preventDefault(); });
 document.addEventListener('submit', e => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form] && FORMS[f.dataset.form](f); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el); });
 document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if (el && INP[el.dataset.inp]) INP[el.dataset.inp](el); });
+
+// 画面の高さを、キーボードの出し入れに合わせる（下のタブがずれないように）
+function fitHeight() {
+  const vv = window.visualViewport, h = vv ? vv.height : window.innerHeight;
+  document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
+  document.body.classList.toggle('kb', !!vv && vv.height < window.innerHeight * 0.75);
+  if (vv && vv.offsetTop) window.scrollTo(0, 0);
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', fitHeight); visualViewport.addEventListener('scroll', fitHeight); }
+window.addEventListener('resize', fitHeight);
+window.addEventListener('orientationchange', () => setTimeout(fitHeight, 300));
+document.addEventListener('focusout', () => setTimeout(() => { fitHeight(); window.scrollTo(0, 0); }, 80));
+fitHeight();
 
 daily(); render();
 }
