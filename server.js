@@ -1,7 +1,7 @@
 // =============================================================
 //  マナバト（仮） server.js
 //  勉強で育てたモンスターで戦う「5×5陣取りバトル」
-//  ・Express … index.html の配信 / 写真・PDF → 一問一答（外部APIなし）
+//  ・Express … index.html の配信 / 写真・PDF → 一問一答（外部APIなし）/ アカウント
 //  ・Socket.io … 5桁ルームのオンライン対戦・CPU対戦
 //  PDF は pdfjs-dist で文字を取り出し、写真は tesseract.js（日本語）で
 //  文字を読み取ります。どちらもこのサーバーの中だけで動きます。
@@ -18,7 +18,8 @@ const io = new Server(server);
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json({ limit: '30mb' }));
-app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+// 古いページが残らないよう、毎回いちばん新しい index.html を確かめさせる
+app.get('/', (req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'index.html')); });
 
 // -------------------------------------------------------------
 //  写真・PDF → 一問一答
@@ -338,6 +339,157 @@ app.post('/api/extract', async (req, res) => {
     res.status(500).json({ error: '読み取りに失敗しました：' + (err && err.message ? err.message : 'unknown') });
   }
 });
+
+// -------------------------------------------------------------
+//  アカウント（ユーザー名・ログインID・パスワード）
+//  データの置き場所：
+//   ・MONGODB_URI が設定されていれば MongoDB（Render を再起動しても消えない）
+//   ・なければ data/accounts.json（Render の無料プランでは、再起動やデプロイで消える）
+// -------------------------------------------------------------
+const crypto = require('crypto');
+const fs = require('fs');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+
+function fileStore() {
+  const file = path.join(DATA_DIR, 'accounts.json');
+  let db = { accounts: {} };
+  try { db = JSON.parse(fs.readFileSync(file, 'utf8')); if (!db.accounts) db.accounts = {}; } catch {}
+  let timer = null;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      try {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+        fs.writeFileSync(file + '.tmp', JSON.stringify(db));
+        fs.renameSync(file + '.tmp', file);
+      } catch (e) { console.error('アカウントの保存に失敗:', e.message); }
+    }, 300);
+  };
+  return {
+    kind: 'file',
+    async get(id) { return db.accounts[id] || null; },
+    async put(acc) { db.accounts[acc.id] = acc; flush(); },
+    async byToken(t) {
+      const now = Date.now();
+      for (const a of Object.values(db.accounts)) if ((a.tokens || []).some(x => x.t === t && x.exp > now)) return a;
+      return null;
+    },
+  };
+}
+function mongoStore(uri) {
+  let colP = null;
+  const col = () => colP || (colP = (async () => {
+    const { MongoClient } = require('mongodb');
+    const client = new MongoClient(uri);
+    await client.connect();
+    const c = client.db(process.env.MONGODB_DB || 'manabato').collection('accounts');
+    await c.createIndex({ 'tokens.t': 1 });
+    return c;
+  })().catch(e => { colP = null; throw e; }));
+  const fromDoc = d => (d ? { ...d, id: d._id } : null);
+  return {
+    kind: 'mongo',
+    async get(id) { return fromDoc(await (await col()).findOne({ _id: id })); },
+    async put(acc) { const { id, _id, ...rest } = acc; await (await col()).replaceOne({ _id: id }, rest, { upsert: true }); },
+    async byToken(t) { return fromDoc(await (await col()).findOne({ tokens: { $elemMatch: { t, exp: { $gt: Date.now() } } } })); },
+  };
+}
+const store = process.env.MONGODB_URI ? mongoStore(process.env.MONGODB_URI) : fileStore();
+
+const hashPw = (pw, salt) => new Promise((ok, ng) => crypto.scrypt(pw, salt, 32, (e, k) => (e ? ng(e) : ok(k.toString('hex')))));
+const sameHex = (a, b) => { const x = Buffer.from(a, 'hex'), y = Buffer.from(b, 'hex'); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const cleanName = v => String(v ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 12);
+const ID_RE = /^[A-Za-z0-9_]{4,16}$/;
+const TOKEN_DAYS = 180;
+function newToken(acc) {
+  const t = crypto.randomBytes(24).toString('hex');
+  acc.tokens = [...(acc.tokens || []).filter(x => x.exp > Date.now()), { t, exp: Date.now() + TOKEN_DAYS * 864e5 }].slice(-10);
+  return t;
+}
+function cleanSave(save) {
+  if (save == null) return null;
+  if (typeof save !== 'object' || Array.isArray(save)) throw userErr('データの形がおかしいです');
+  if (JSON.stringify(save).length > 5_000_000) throw userErr('データが大きすぎます（5MBまで）');
+  return save;
+}
+// ログインの試しすぎを止める（10分に10回まで）
+const tries = new Map();
+function tooMany(key) {
+  const now = Date.now(), r = tries.get(key) || { n: 0, t: now };
+  if (now - r.t > 10 * 60e3) { r.n = 0; r.t = now; }
+  r.n++; tries.set(key, r);
+  return r.n > 10;
+}
+const wrap = fn => async (req, res) => {
+  try { await fn(req, res); }
+  catch (e) {
+    if (e && e.user) return res.status(e.status || 400).json({ error: e.message });
+    console.error(e);
+    res.status(500).json({ error: 'サーバーでエラーが起きました' });
+  }
+};
+async function auth(req) {
+  const m = /^Bearer ([a-f0-9]{48})$/.exec(req.get('authorization') || '');
+  const acc = m && await store.byToken(m[1]);
+  if (!acc) throw Object.assign(userErr('ログインが切れました。もう一度ログインしてください'), { status: 401 });
+  return { acc, token: m[1] };
+}
+const pub = acc => ({ loginId: acc.loginId, name: acc.name, save: acc.save || null, updated: acc.updated || 0 });
+
+app.get('/api/status', (req, res) => res.json({ store: store.kind, ephemeral: store.kind === 'file' && !!process.env.RENDER }));
+
+app.post('/api/register', wrap(async (req, res) => {
+  const { loginId, password, name, save } = req.body || {};
+  const nm = cleanName(name);
+  if (!nm) throw userErr('ユーザー名を入れてください（12文字まで）');
+  if (!ID_RE.test(String(loginId || ''))) throw userErr('ログインIDは、半角の英数字と _ で4〜16文字にしてください');
+  if (typeof password !== 'string' || password.length < 6 || password.length > 64) throw userErr('パスワードは6〜64文字にしてください');
+  if (tooMany('reg|' + req.ip)) throw Object.assign(userErr('少し時間をおいてから試してください'), { status: 429 });
+  const id = loginId.toLowerCase();
+  if (await store.get(id)) throw Object.assign(userErr('そのログインIDは、もう使われています'), { status: 409 });
+  const salt = crypto.randomBytes(16).toString('hex');
+  const acc = { id, loginId, name: nm, salt, hash: await hashPw(password, salt), save: cleanSave(save), updated: Date.now(), created: Date.now(), tokens: [] };
+  const token = newToken(acc);
+  await store.put(acc);
+  res.json({ token, ...pub(acc) });
+}));
+
+app.post('/api/login', wrap(async (req, res) => {
+  const { loginId, password } = req.body || {};
+  const id = String(loginId || '').toLowerCase();
+  if (tooMany('login|' + req.ip + '|' + id)) throw Object.assign(userErr('ログインの試しすぎです。10分ほど待ってください'), { status: 429 });
+  const acc = ID_RE.test(id) && typeof password === 'string' ? await store.get(id) : null;
+  if (!acc || !sameHex(await hashPw(password, acc.salt), acc.hash)) throw Object.assign(userErr('ログインIDかパスワードがちがいます'), { status: 401 });
+  const token = newToken(acc);
+  await store.put(acc);
+  res.json({ token, ...pub(acc) });
+}));
+
+app.get('/api/me', wrap(async (req, res) => { const { acc } = await auth(req); res.json(pub(acc)); }));
+
+app.put('/api/save', wrap(async (req, res) => {
+  const { acc } = await auth(req);
+  acc.save = cleanSave((req.body || {}).save);
+  acc.updated = Date.now();
+  await store.put(acc);
+  res.json({ updated: acc.updated });
+}));
+
+app.post('/api/profile', wrap(async (req, res) => {
+  const { acc } = await auth(req);
+  const nm = cleanName((req.body || {}).name);
+  if (!nm) throw userErr('ユーザー名を入れてください（12文字まで）');
+  acc.name = nm;
+  await store.put(acc);
+  res.json({ name: nm });
+}));
+
+app.post('/api/logout', wrap(async (req, res) => {
+  const { acc, token } = await auth(req);
+  acc.tokens = (acc.tokens || []).filter(x => x.t !== token);
+  await store.put(acc);
+  res.json({ ok: true });
+}));
 
 // -------------------------------------------------------------
 //  陣取りバトルのルール
