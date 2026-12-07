@@ -15,7 +15,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Maru Gothic","Hir
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--pri);outline-offset:2px}
-#app{position:fixed;left:0;right:0;top:0;height:100vh;height:var(--app-h,100dvh);display:flex;flex-direction:column}
+#app{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column}
 .top{flex:none;z-index:20;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--pri2);color:#fff}
 .topin{max-width:560px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px}
 #main{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
@@ -25,7 +25,6 @@ button{cursor:pointer}
 .gem{width:22px;height:22px;flex:none}
 #view{max-width:560px;margin:0 auto;padding:14px 14px 28px}
 .tabs{flex:none;z-index:20;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-.kb .tabs{display:none}
 .tabs div{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 .tabs button{min-height:62px;border:0;background:none;font-size:12px;font-weight:700;color:var(--mute);display:grid;place-items:center;align-content:center;gap:2px}
 .tabs svg{width:25px;height:25px}
@@ -153,6 +152,10 @@ details.card summary{font-weight:900;cursor:pointer;min-height:32px}
 .edlist li::before{content:counter(q);font-weight:900;color:var(--pri);font-size:13px}
 .edrow{display:grid;gap:6px;margin-top:4px}
 .edrow .ans{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.cmp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.cmp div{background:var(--bg);border-radius:12px;padding:10px 12px}
+.cmp small{display:block;color:var(--mute);font-size:12px}
+.cmp b{font-size:18px;font-weight:900}
 .edrow input.alt{min-height:40px;font-size:14px;padding:6px 12px;background:#fcfbff}
 .edrow .ans button{min-width:64px;border-radius:12px;border:2px solid #f6c9cb;background:#fff;color:var(--bad);font-weight:900}
 .src{font-size:13px;color:var(--mute);margin:6px 0 0;line-height:1.5}
@@ -660,7 +663,7 @@ function vStudy() {
   let fb = '';
   if (a) {
     fb = `<div class="fb ${a.correct ? 'ok' : 'ng'}"><b>${a.correct ? '正解！' : 'ざんねん'}</b>　答え：<b>${esc(q.a)}</b>${altHTML(q)}${gainHTML(a.res)}</div>
-      <div class="row">${!a.correct && st.mode === 'input' && a.given && !a.fixed ? '<button class="btn ghost" data-act="stFix">正解にする（別解に登録・経験値なし）</button>' : ''}${st.mode === 'choice' ? '<button class="btn" data-act="stNext">次へ（エンター）</button>' : ''}</div>`;
+      <div class="row">${!a.correct && st.mode === 'input' && a.given && !a.fixed ? '<button class="btn ghost" data-act="stFix">正解にする…</button>' : ''}<button class="btn ghost" data-act="qEdit">この問題を直す</button>${st.mode === 'choice' ? '<button class="btn" data-act="stNext">次へ（エンター）</button>' : ''}</div>`;
   }
   return `<section class="card qcard"><div class="qtop"><span>${st.i + 1} / ${st.queue.length}・${st.mode === 'choice' ? '選択式' : '入力式'}</span><span>+${st.xp} XP</span><button class="quit" data-act="stBack">やめる</button></div><p class="qt">${esc(q.q)}</p>${body}${fb}</section>`;
 }
@@ -699,7 +702,8 @@ function vMake() {
       ${mk.note ? `<div class="notebox">${mk.note.split('\n').map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
       ${photos.length ? `<div class="thumbs">${photos.map((f, k) => `<button class="thumb" data-act="zoom" data-k="${k}" aria-label="写真を大きく見る"><img src="${f.src}" alt="元の写真${k + 1}"></button>`).join('')}</div><p class="note" style="margin-top:0">写真をタップすると大きく見られます</p>` : ''}
       <p class="note">読みまちがいがあれば直してください。「元の文」と見比べて、まちがった問題は削除してください。${need ? `<br><b style="color:var(--bad)">答えが空の問題が ${need} 問あります（空のままだと保存されません）</b>` : ''}</p>
-      <ol class="edlist">${mk.items.map((it, k) => `<li class="${String(it.a || '').trim() ? '' : 'need'}"><div class="edrow"><textarea data-inp="edQ" data-k="${k}" placeholder="問題文">${esc(it.q)}</textarea><div class="ans"><input data-inp="edA" data-k="${k}" value="${esc(it.a)}" placeholder="${it.cands ? '答え（候補から選ぶか入力）' : '答え'}"><button data-act="edDel" data-k="${k}" aria-label="この問題を削除">削除</button></div>
+      ${mk.items.length > 8 ? `<label class="f">問題をさがす<input data-inp="edFilter" placeholder="言葉を入れると、その言葉をふくむ問題だけ出ます" enterkeyhint="search"></label>` : ''}
+      <ol class="edlist">${mk.items.map((it, k) => `<li class="${String(it.a || '').trim() ? '' : 'need'}" data-s="${esc((it.q || '') + ' ' + (it.a || '') + ' ' + (it.alt || []).join(' '))}"><div class="edrow"><textarea data-inp="edQ" data-k="${k}" placeholder="問題文">${esc(it.q)}</textarea><div class="ans"><input data-inp="edA" data-k="${k}" value="${esc(it.a)}" placeholder="${it.cands ? '答え（候補から選ぶか入力）' : '答え'}"><button data-act="edDel" data-k="${k}" aria-label="この問題を削除">削除</button></div>
         <input class="alt" data-inp="edAlt" data-k="${k}" value="${esc((it.alt || []).join('、'))}" placeholder="別解（あれば。「、」で区切って複数OK）" aria-label="別解">
         ${it.cands ? `<div class="cands">${it.cands.map(c => `<button class="chip" data-act="edCand" data-k="${k}" data-v="${esc(c)}" aria-pressed="${it.a === c}">${esc(c)}</button>`).join('')}${ansOpts(it.sec) ? `<select data-chg="edPick" data-k="${k}" aria-label="ほかの答えから選ぶ"><option value="">ほかの答えから選ぶ</option>${ansOpts(it.sec)}</select>` : ''}</div>` : ''}
         </div>${it.src ? `<p class="src"><b>元の文</b>　${esc(it.src)}</p>` : ''}</li>`).join('')}</ol>
@@ -717,7 +721,8 @@ function vMake() {
     ${mk.images.some(f => f.pdf) ? `<label class="f">読み取るページ（空欄なら全部）<input data-inp="mkPages" value="${esc(mk.pages || '')}" placeholder="例：1-4　または　26-29"></label><p class="note" style="margin-top:-4px">PDFの何枚目か（1-4）でも、プリントに印刷されたページ番号（26-29）でもOK。「〜」「から」や全角数字でも読めます。</p>` : ''}
     <div class="notebox"><p><b>PDF（おすすめ）</b>　空欄（①など）と解答欄の答えを番号で組み合わせて、自動で問題にします。</p><p><b>写真</b>　文字を読み取って問題の形にします。番号の読みまちがいが起きやすいので、答えは候補から選ぶか入力します。</p><p>どちらも、書かれていない問題は作りません。</p></div>
     <button class="btn big" data-act="mkGen" ${mk.images.length ? '' : 'disabled'} style="margin-top:12px">読み取って一問一答を作る</button>
-    <div class="row"><button class="btn ghost" data-act="mkManual">手入力で作る</button><button class="btn ghost" data-act="demo">お試しセット</button></div></section>`;
+    <div class="row"><button class="btn ghost" data-act="mkManual">手入力で作る</button><button class="btn ghost" data-act="demo">お試しセット</button></div></section>
+  ${S.sets.length ? `<h2 class="h">作った問題セット（タップで編集）</h2><section class="card">${S.sets.map(s => `<div class="setrow"><div><b>${esc(s.name)}</b><br><small>${esc(s.subj)}・${s.qs.length}問</small></div><button class="btn ghost" data-act="editSet" data-id="${s.id}">編集</button></div>`).join('')}</section>` : ''}`;
 }
 // 写真を縮める。読み取り用には、赤字も黒く見えるように緑チャンネルで白黒にした画像も作る
 function downscale(file) {
@@ -1000,10 +1005,39 @@ const ACT = {
   stFix: () => {
     const st = UI.study; if (!st.ans || st.ans.fixed) return;
     const given = (st.ans.given || '').trim();
+    modal(`<div class="card"><h2>正解にしますか？</h2>
+      <p class="note">問題：${esc(st.cur.q)}</p>
+      <div class="cmp"><div><small>あなたの答え</small><b>${esc(given)}</b></div><div><small>登録されている答え</small><b>${esc(st.cur.a)}</b>${altHTML(st.cur)}</div></div>
+      <p class="note">「別解に登録」すると、次からこの答えでも正解になります。どちらも、今回は経験値は入りません。</p>
+      <div class="row"><button class="btn" data-act="stFixYes" data-alt="1">別解に登録して正解にする</button></div>
+      <div class="row"><button class="btn ghost" data-act="stFixYes">登録しないで正解にする</button><button class="btn ghost" data-act="close">やめる</button></div></div>`);
+    const b = $('#overlay [data-act=close]'); if (b) b.focus();   // うっかりエンターで登録しないよう「やめる」に
+  },
+  stFixYes: el => {
+    const st = UI.study; closeModal(); if (!st.ans || st.ans.fixed) return;
+    const given = (st.ans.given || '').trim();
     st.ans.fixed = true; st.ans.correct = true; st.right++;
     record(st.cur, st.line, true, 'manual');
-    if (given && !judgeQ(given, st.cur)) { st.cur.alt = [...(st.cur.alt || []), given].slice(0, 5); save(); toast(`「${given}」を別解に登録しました`, 'good'); }
+    if (el.dataset.alt && given && !judgeQ(given, st.cur)) { st.cur.alt = [...(st.cur.alt || []), given].slice(0, 5); save(); toast(`「${given}」を別解に登録しました`, 'good'); }
     st.ans.res = { xp: 0, stones: 0 }; render();
+  },
+  // 勉強中に、この問題だけを直す
+  qEdit: () => {
+    const q = UI.study && UI.study.cur; if (!q) return;
+    modal(`<div class="card"><h2>この問題を直す</h2>
+      <label class="f">問題文<textarea id="qeQ" rows="4">${esc(q.q)}</textarea></label>
+      <label class="f">答え<input id="qeA" value="${esc(q.a)}"></label>
+      <label class="f">別解（「、」で区切って複数OK）<input id="qeAlt" value="${esc((q.alt || []).join('、'))}"></label>
+      <div class="row"><button class="btn ghost" data-act="close">やめる</button><button class="btn" data-act="qeSave">保存</button></div></div>`);
+    const t = $('#qeA'); if (t) t.focus();
+  },
+  qeSave: () => {
+    const q = UI.study && UI.study.cur; if (!q) return;
+    const nq = $('#qeQ').value.trim(), na = $('#qeA').value.trim();
+    if (!nq || !na) return toast('問題文と答えは空にできません', 'bad');
+    q.q = nq.slice(0, 300); q.a = na.slice(0, 80);
+    q.alt = splitAlt($('#qeAlt').value).filter(x => x !== q.a).map(x => x.slice(0, 80));
+    save(); closeModal(); render(); toast('問題を直しました', 'good');
   },
   stNext: () => { const st = UI.study; st.i++; studyLoadQ(); render(); },
   // 作る
@@ -1087,7 +1121,7 @@ const ACT = {
   bqGiveup: () => battleAnswer(false, '', false),
 };
 const FORMS = {
-  stInput: f => { const st = UI.study; if (st.ans) { ACT.stNext(); return; } const v = f.querySelector('input').value.trim(); if (!v) return; studyAnswer(judgeQ(v, st.cur), v); },
+  stInput: f => { const st = UI.study; if ($('#overlay').innerHTML) return; if (st.ans) { ACT.stNext(); return; } const v = f.querySelector('input').value.trim(); if (!v) return; studyAnswer(judgeQ(v, st.cur), v); },
   bqInput: f => { const a = B().ask; if (!a || a.done) return; const v = f.querySelector('input').value.trim(); if (!v) return; battleAnswer(judgeQ(v, a.q), v, false); },
   bJoin: f => {
     const code = f.querySelector('input').value.trim();
@@ -1117,6 +1151,7 @@ const CHG = {
   },
 };
 const INP = {
+  edFilter: el => { const v = el.value.trim(); document.querySelectorAll('.edlist li').forEach(li => { li.hidden = !!v && !li.dataset.s.includes(v); }); },
   setName: el => { S.name = el.value.slice(0, 12); save(); },
   mkName: el => { UI.make.name = el.value; },
   mkPages: el => { UI.make.pages = el.value; },
@@ -1142,18 +1177,8 @@ document.addEventListener('submit', e => { const f = e.target.closest('[data-for
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el); });
 document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if (el && INP[el.dataset.inp]) INP[el.dataset.inp](el); });
 
-// 画面の高さを、キーボードの出し入れに合わせる（下のタブがずれないように）
-function fitHeight() {
-  const vv = window.visualViewport, h = vv ? vv.height : window.innerHeight;
-  document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
-  document.body.classList.toggle('kb', !!vv && vv.height < window.innerHeight * 0.75);
-  if (vv && vv.offsetTop) window.scrollTo(0, 0);
-}
-if (window.visualViewport) { visualViewport.addEventListener('resize', fitHeight); visualViewport.addEventListener('scroll', fitHeight); }
-window.addEventListener('resize', fitHeight);
-window.addEventListener('orientationchange', () => setTimeout(fitHeight, 300));
-document.addEventListener('focusout', () => setTimeout(() => { fitHeight(); window.scrollTo(0, 0); }, 80));
-fitHeight();
+// キーボードを閉じたとき、iPadが画面をずらしたままにしないよう元にもどす
+document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement || !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) window.scrollTo(0, 0); }, 120));
 
 daily(); render();
 }
