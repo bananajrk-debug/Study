@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" id="vp" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2b2d6e">
 <title>マナバト（仮）</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -11,16 +11,22 @@
 :root{--ink:#1f1d3a;--mute:#6b6889;--bg:#f2efff;--card:#fff;--line:#e3def7;--pri:#3b2fd6;--pri2:#2b2d6e;--acc:#ffd23f;--me:#ff6b3d;--op:#2f7bff;--ok:#18a058;--bad:#e5484d;color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none}
+html{background:#fff;-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:pan-x pan-y}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Maru Gothic","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;-webkit-tap-highlight-color:transparent;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
+button,a,label,select,input,textarea{touch-action:manipulation}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--pri);outline-offset:2px}
-#app{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column}
+#app{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;background:var(--bg)}
 .top{flex:none;z-index:20;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--pri2);color:#fff}
 .topin{max-width:560px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px}
 #main{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .logo{font-weight:900;font-size:21px;letter-spacing:.02em;border:0;background:none;color:#fff;padding:0}
 .logo span{color:var(--acc)}
+.topr{display:flex;align-items:center;gap:8px}
+.user{display:flex;align-items:center;gap:6px;min-height:36px;border:0;border-radius:999px;background:#ffffff22;color:#fff;font-weight:900;font-size:14px;padding:4px 12px 4px 4px;max-width:46vw}
+.user i{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--acc);color:var(--ink);font-style:normal;flex:none}
+.user span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stone{display:flex;align-items:center;gap:6px;background:#ffffff22;border-radius:999px;padding:4px 14px 4px 6px;font-weight:900;font-variant-numeric:tabular-nums}
 .gem{width:22px;height:22px;flex:none}
 #view{max-width:560px;margin:0 auto;padding:14px 14px 28px}
@@ -70,7 +76,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri)}
 </head>
 <body>
 <div id="app">
-<header class="top"><div class="topin"><button class="logo" data-act="nav" data-s="home">マナ<span>バト</span></button><div class="stone" id="stoneBox"></div></div></header>
+<header class="top"><div class="topin"><button class="logo" data-act="nav" data-s="home">マナ<span>バト</span></button><div class="topr"><div class="stone" id="stoneBox"></div><button class="user" id="userBtn" data-act="nav" data-s="account"></button></div></div></header>
 <style>
 /* ホーム */
 .today{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;background:var(--pri2);color:#fff}
@@ -84,6 +90,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri)}
 .empty{text-align:center;padding:26px 16px}
 .empty .mon{max-width:150px;margin:0 auto 6px;opacity:.9}
 details.card summary{font-weight:900;cursor:pointer;min-height:32px}
+.linkbtn{border:0;background:none;color:var(--pri);font-weight:900;text-decoration:underline;padding:0 2px;font-size:inherit}
+input[type=password]{width:100%;min-height:48px;padding:10px 12px;border-radius:12px;border:2px solid var(--line);background:#fff;font-size:16px}
 .switch{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0;font-weight:700;font-size:15px}
 .switch input{width:24px;height:24px}
 </style>
@@ -156,7 +164,7 @@ details.card summary{font-weight:900;cursor:pointer;min-height:32px}
 .cmp div{background:var(--bg);border-radius:12px;padding:10px 12px}
 .cmp small{display:block;color:var(--mute);font-size:12px}
 .cmp b{font-size:18px;font-weight:900}
-.edrow input.alt{min-height:40px;font-size:14px;padding:6px 12px;background:#fcfbff}
+.edrow input.alt{min-height:40px;font-size:16px;padding:6px 12px;background:#fcfbff}
 .edrow .ans button{min-width:64px;border-radius:12px;border:2px solid #f6c9cb;background:#fff;color:var(--bad);font-weight:900}
 .src{font-size:13px;color:var(--mute);margin:6px 0 0;line-height:1.5}
 .src b{color:var(--ink)}
@@ -169,8 +177,8 @@ details.card summary{font-weight:900;cursor:pointer;min-height:32px}
 .edlist li.need{background:#fff4d6;box-shadow:inset 0 0 0 2px #ffd23f}
 .cands{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .cands .chip{min-height:38px}
-.cands select{flex:1 1 180px;min-height:40px;font-size:14px;padding:6px 10px}
-.srctext{min-height:260px;font-size:15px;line-height:1.8;background:#faf8ff}
+.cands select{flex:1 1 180px;min-height:40px;font-size:16px;padding:6px 10px}
+.srctext{min-height:260px;font-size:16px;line-height:1.8;background:#faf8ff}
 .spin{width:54px;height:54px;border-radius:50%;border:6px solid var(--line);border-top-color:var(--pri);margin:10px auto;animation:sp 1s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 </style>
@@ -361,7 +369,52 @@ const DEMO = [
 const KEY = 'manabato_v1';
 const def = () => ({ v: 1, name: '', sets: [], prog: {}, mons: {}, stones: 0, inv: {}, equip: {}, daily: { d: '', first: false, ans: 0, make: 0, battle: 0 }, streak: { d: '', n: 0 }, doneSets: {}, dev: false });
 let S = (() => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) return Object.assign(def(), s); } catch (e) {} return def(); })();
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('保存できませんでした（容量がいっぱいかも）', 'bad'); } }
+function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('保存できませんでした（容量がいっぱいかも）', 'bad'); } }
+function save() { S.updatedAt = Date.now(); saveLocal(); scheduleSync(); }
+
+/* ---------- アカウント（ログインしていれば、データをサーバーにも保存） ---------- */
+const AKEY = 'manabato_acct';
+let ACC = (() => { try { return JSON.parse(localStorage.getItem(AKEY)) || null; } catch (e) { return null; } })();
+function setAcc(a) { ACC = a; try { if (a) localStorage.setItem(AKEY, JSON.stringify(a)); else localStorage.removeItem(AKEY); } catch (e) {} }
+async function api(method, url, body) {
+  const headers = { 'content-type': 'application/json' };
+  if (ACC && ACC.token) headers.authorization = 'Bearer ' + ACC.token;
+  let r;
+  try { r = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
+  catch (e) { throw Object.assign(new Error('サーバーにつながりませんでした'), { status: 0 }); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || '通信に失敗しました'), { status: r.status });
+  return d;
+}
+const SYNC = { state: 'idle', at: 0, timer: null };
+function scheduleSync() {
+  if (!ACC) return;
+  clearTimeout(SYNC.timer); SYNC.state = 'wait';
+  SYNC.timer = setTimeout(pushSave, 1500);
+}
+async function pushSave() {
+  if (!ACC) return;
+  SYNC.state = 'saving';
+  try { const d = await api('PUT', '/api/save', { save: S }); SYNC.state = 'saved'; SYNC.at = d.updated; }
+  catch (e) { SYNC.state = 'error'; if (e.status === 401) loggedOut(); }
+  if (typeof UI !== 'undefined' && UI.screen === 'account') render();
+}
+function loggedOut() { setAcc(null); toast('ログインが切れました。もう一度ログインしてね', 'bad'); if (typeof UI !== 'undefined') render(); }
+function useServerSave(d) {
+  if (d.save && typeof d.save === 'object') { S = Object.assign(def(), d.save); S.updatedAt = d.updated || Date.now(); }
+  S.name = d.name;
+  saveLocal();
+}
+async function bootSync() {
+  if (!ACC) return;
+  try {
+    const d = await api('GET', '/api/me');
+    setAcc({ ...ACC, name: d.name, loginId: d.loginId });
+    if (d.save && (d.updated || 0) > (S.updatedAt || 0)) { useServerSave(d); UI.study = null; render(); }
+    else { S.name = d.name; saveLocal(); if ((S.updatedAt || 0) > (d.updated || 0) || !d.save) pushSave(); }
+    SYNC.state = 'saved'; SYNC.at = d.updated;
+  } catch (e) { if (e.status === 401) loggedOut(); else SYNC.state = 'error'; }
+}
 const dstr = (t = new Date()) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 function daily() { const d = dstr(); if (S.daily.d !== d) S.daily = { d, first: false, ans: 0, make: 0, battle: 0 }; return S.daily; }
@@ -566,7 +619,7 @@ function makeOptions(q, pool, field = 'a') {
 /* =========================================================
    画面
    ========================================================= */
-const UI = { screen: 'home', param: null, study: null, make: null, battle: { phase: 'setup', line: null, diff: 'normal' } };
+const UI = { screen: 'home', param: null, study: null, make: null, battle: { phase: 'setup', line: null, diff: 'normal' }, acTab: 'login', status: null };
 const TABS = [
   ['home', 'ホーム', '<path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z" fill="currentColor"/>'],
   ['study', '勉強', '<path d="M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 6v14" stroke="currentColor" stroke-width="2"/>'],
@@ -580,8 +633,9 @@ function go(screen, param = null) {
 }
 function render() {
   $('#stoneBox').innerHTML = `${GEM}<span>${S.stones}</span>`;
+  $('#userBtn').innerHTML = ACC ? `<i>${esc([...(ACC.name || '?')][0])}</i><span>${esc(ACC.name)}</span>` : '<i>？</i><span>ログイン</span>';
   $('#tabs').innerHTML = TABS.map(([id, label, ic]) => `<button data-act="nav" data-s="${id}" ${UI.screen === id || (UI.screen === 'mon' && id === 'home') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${label}</button>`).join('');
-  const v = { home: vHome, mon: vMon, study: vStudy, make: vMake, gacha: vGacha, battle: vBattle }[UI.screen] || vHome;
+  const v = { home: vHome, mon: vMon, study: vStudy, make: vMake, gacha: vGacha, battle: vBattle, account: vAccount }[UI.screen] || vHome;
   $('#view').innerHTML = v();
   if (UI.screen === 'study' && UI.study && UI.study.cur && UI.study.mode === 'input') { const i = $('#stIn'); if (i) { i.focus({ preventScroll: true }); if (UI.study.ans) i.select(); } }
 }
@@ -600,10 +654,43 @@ function vHome() {
     }).join('')}</div>`;
   }
   h += `<details class="card" style="margin-top:18px"><summary>設定</summary>
-    <label class="f">プレイヤー名（バトルで表示）<input id="setName" maxlength="12" value="${esc(S.name)}" data-inp="setName" placeholder="プレイヤー"></label>
+    ${ACC ? `<p class="note">ユーザー名は<button class="linkbtn" data-act="nav" data-s="account">アカウント</button>で変えられます</p>` : `<label class="f">プレイヤー名（バトルで表示）<input id="setName" maxlength="12" value="${esc(S.name)}" data-inp="setName" placeholder="プレイヤー"></label>`}
     <label class="switch">開発用：スペシャルを全部解放する<input type="checkbox" data-act="dev" ${S.dev ? 'checked' : ''}></label>
     <div class="row"><button class="btn danger" data-act="reset">データをすべて消す</button></div></details>`;
   return h;
+}
+
+/* ---------- アカウント ---------- */
+function vAccount() {
+  const st = UI.status;
+  const warn = st && st.ephemeral ? '<div class="notebox"><p><b>管理者向け</b>　いまのサーバー設定では、Renderが再起動・再デプロイするとアカウントが消えます。環境変数 MONGODB_URI を設定すると消えなくなります。</p></div>' : '';
+  if (ACC) {
+    const s = { wait: '保存待ち…', saving: '保存中…', saved: 'サーバーに保存済み', error: '保存できませんでした（あとでもう一度ためします）', idle: '—' }[SYNC.state] || '—';
+    const when = SYNC.at ? new Date(SYNC.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    return `<section class="card"><h2>アカウント</h2>
+      <div class="kv"><span>ログインID</span><b>${esc(ACC.loginId)}</b></div>
+      <div class="kv"><span>データ</span><b style="font-size:14px">${s}${when && SYNC.state === 'saved' ? `（${when}）` : ''}</b></div>
+      <form data-form="acName" style="margin-top:12px"><label class="f">ユーザー名（バトルで相手に表示されます）<input name="name" maxlength="12" value="${esc(ACC.name)}" autocomplete="nickname"></label><button class="btn" style="width:100%">ユーザー名を変える</button></form>
+      <p class="note">別のiPadやパソコンでも、同じログインIDとパスワードでログインすると、問題・モンスター・ガチャ石の続きから使えます。</p>
+      <div class="row"><button class="btn ghost" data-act="acSyncNow">今すぐ保存</button><button class="btn danger" data-act="acLogout">ログアウト</button></div></section>${warn}`;
+  }
+  const t = UI.acTab;
+  const hasLocal = S.sets.length || S.stones || Object.keys(S.mons).length;
+  return `<section class="card"><h2>アカウント</h2>
+    <div class="seg"><button data-act="acTab" data-t="login" aria-pressed="${t === 'login'}">ログイン</button><button data-act="acTab" data-t="reg" aria-pressed="${t === 'reg'}">新しく作る</button></div>
+    ${t === 'login' ? `<form data-form="acLogin">
+      <label class="f">ログインID<input name="loginId" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="16"></label>
+      <label class="f">パスワード<input name="password" type="password" autocomplete="current-password" maxlength="64"></label>
+      ${hasLocal ? '<p class="note">ログインすると、この端末のデータは、アカウントに保存されているデータに置きかわります。</p>' : ''}
+      <button class="btn big">ログイン</button></form>`
+    : `<form data-form="acReg">
+      <label class="f">ユーザー名（バトルで相手に表示。12文字まで）<input name="name" maxlength="12" value="${esc(S.name)}" autocomplete="nickname"></label>
+      <label class="f">ログインID（半角の英数字と _ 、4〜16文字。ログインに使います）<input name="loginId" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="16" pattern="[A-Za-z0-9_]{4,16}"></label>
+      <label class="f">パスワード（6文字以上）<input name="password" type="password" autocomplete="new-password" maxlength="64"></label>
+      <label class="f">パスワード（確認）<input name="password2" type="password" autocomplete="new-password" maxlength="64"></label>
+      ${hasLocal ? '<p class="note">この端末のいまのデータ（問題・モンスター・ガチャ石）を、そのままアカウントに引きつぎます。</p>' : ''}
+      <button class="btn big">アカウントを作る</button></form>`}
+    <p class="note">ログインIDとパスワードは、忘れないようにメモしておいてね。</p></section>${warn}`;
 }
 
 /* ---------- モンスター詳細 ---------- */
@@ -974,6 +1061,18 @@ function battleOver(d) {
    操作
    ========================================================= */
 const ACT = {
+  acTab: el => { UI.acTab = el.dataset.t; render(); },
+  acSyncNow: async () => { await pushSave(); toast(SYNC.state === 'saved' ? '保存しました' : '保存できませんでした', SYNC.state === 'saved' ? 'good' : 'bad'); },
+  acLogout: () => modal(`<div class="card"><h2>ログアウトしますか？</h2><p class="note">この端末からデータを消してログアウトします。データはアカウントに保存されているので、またログインすれば続きから使えます。</p><div class="row"><button class="btn ghost" data-act="close">やめる</button><button class="btn danger" data-act="acLogoutYes">ログアウト</button></div></div>`),
+  acLogoutYes: async () => {
+    closeModal();
+    clearTimeout(SYNC.timer);
+    try { await api('PUT', '/api/save', { save: S }); } catch (e) {}
+    try { await api('POST', '/api/logout', {}); } catch (e) {}
+    setAcc(null); S = def(); saveLocal(); SYNC.state = 'idle';
+    UI.study = null; UI.make = null; UI.battle.line = null;
+    toast('ログアウトしました'); go('home');
+  },
   nav: el => { if (el.dataset.s === 'make' && UI.make && UI.make.step === 'loading') return; go(el.dataset.s); },
   close: () => closeModal(),
   mon: el => go('mon', el.dataset.line),
@@ -984,7 +1083,7 @@ const ACT = {
   },
   dev: el => { S.dev = el.checked; save(); toast(S.dev ? 'スペシャルを全部解放しました（開発用）' : '解放をもとにもどしました'); },
   reset: () => modal(`<div class="card"><h2>データをすべて消しますか？</h2><p class="note">問題セット・モンスター・ガチャ石・アイテムがすべて消えます。元にもどせません。</p><div class="row"><button class="btn ghost" data-act="close">やめる</button><button class="btn danger" data-act="resetYes">消す</button></div></div>`),
-  resetYes: () => { S = def(); save(); closeModal(); UI.study = null; UI.make = null; go('home'); },
+  resetYes: () => { const keepName = S.name; S = def(); if (ACC) S.name = keepName; save(); closeModal(); UI.study = null; UI.make = null; go('home'); },
   equip: el => { const line = UI.param, e = S.equip[line] || (S.equip[line] = {}); e[el.dataset.t] = el.dataset.id; save(); render(); },
   studyLine: el => { UI.study = { line: el.dataset.line, set: 'all', mode: (UI.study && UI.study.mode) || 'choice' }; go('study'); },
   battleLine: el => { B().line = el.dataset.line; go('battle'); },
@@ -1121,6 +1220,37 @@ const ACT = {
   bqGiveup: () => battleAnswer(false, '', false),
 };
 const FORMS = {
+  acLogin: async f => {
+    const loginId = f.elements['loginId'].value.trim(), password = f.elements['password'].value;
+    if (!loginId || !password) return toast('ログインIDとパスワードを入れてね', 'bad');
+    try {
+      const d = await api('POST', '/api/login', { loginId, password });
+      setAcc({ loginId: d.loginId, name: d.name, token: d.token });
+      if (d.save) useServerSave(d); else { S.name = d.name; save(); pushSave(); }
+      SYNC.state = 'saved'; SYNC.at = d.updated;
+      UI.study = null; UI.make = null; UI.battle.line = null;
+      toast(`${d.name}さん、おかえりなさい`, 'good'); go('home');
+    } catch (e) { toast(e.message, 'bad'); }
+  },
+  acReg: async f => {
+    const name = f.elements['name'].value.trim(), loginId = f.elements['loginId'].value.trim(), password = f.elements['password'].value;
+    if (!name) return toast('ユーザー名を入れてね', 'bad');
+    if (!/^[A-Za-z0-9_]{4,16}$/.test(loginId)) return toast('ログインIDは、半角の英数字と _ で4〜16文字にしてね', 'bad');
+    if (password.length < 6) return toast('パスワードは6文字以上にしてね', 'bad');
+    if (password !== f.elements['password2'].value) return toast('確認用のパスワードが一致しません', 'bad');
+    try {
+      S.name = name; S.updatedAt = Date.now(); saveLocal();
+      const d = await api('POST', '/api/register', { loginId, password, name, save: S });
+      setAcc({ loginId: d.loginId, name: d.name, token: d.token });
+      SYNC.state = 'saved'; SYNC.at = d.updated;
+      toast('アカウントを作りました！', 'good'); go('home');
+    } catch (e) { toast(e.message, 'bad'); }
+  },
+  acName: async f => {
+    const name = f.elements['name'].value.trim(); if (!name) return toast('ユーザー名を入れてね', 'bad');
+    try { const d = await api('POST', '/api/profile', { name }); setAcc({ ...ACC, name: d.name }); S.name = d.name; save(); toast('ユーザー名を変えました', 'good'); render(); }
+    catch (e) { if (e.status === 401) loggedOut(); else toast(e.message, 'bad'); }
+  },
   stInput: f => { const st = UI.study; if ($('#overlay').innerHTML) return; if (st.ans) { ACT.stNext(); return; } const v = f.querySelector('input').value.trim(); if (!v) return; studyAnswer(judgeQ(v, st.cur), v); },
   bqInput: f => { const a = B().ask; if (!a || a.done) return; const v = f.querySelector('input').value.trim(); if (!v) return; battleAnswer(judgeQ(v, a.q), v, false); },
   bJoin: f => {
@@ -1178,9 +1308,24 @@ document.addEventListener('change', e => { const el = e.target.closest('[data-ch
 document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if (el && INP[el.dataset.inp]) INP[el.dataset.inp](el); });
 
 // キーボードを閉じたとき、iPadが画面をずらしたままにしないよう元にもどす
-document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement || !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) window.scrollTo(0, 0); }, 120));
+document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement || !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { window.scrollTo(0, 0); unzoom(); } }, 120));
+// ピンチやダブルタップで拡大されたままになると下のタブがずれるので、拡大させない／元にもどす
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
+function unzoom() {
+  const vv = window.visualViewport, vp = $('#vp');
+  if (!vv || !vp || vv.scale <= 1.01) return;
+  const base = 'width=device-width,initial-scale=1,viewport-fit=cover';
+  vp.setAttribute('content', base + ',maximum-scale=1.0');
+  requestAnimationFrame(() => vp.setAttribute('content', base + ',maximum-scale=1'));
+}
+if (window.visualViewport) visualViewport.addEventListener('resize', () => { if (!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) setTimeout(unzoom, 200); });
 
 daily(); render();
+fetch('/api/status').then(r => r.json()).then(d => { UI.status = d; if (UI.screen === 'account') render(); }).catch(() => {});
+bootSync();
+// 画面を閉じる前に、まだ送っていないデータを送る
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && ACC && SYNC.state === 'wait') { clearTimeout(SYNC.timer); pushSave(); } });
 }
 </script>
 </body>
