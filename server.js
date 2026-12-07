@@ -211,35 +211,77 @@ function buildQuestions(pages, ocr) {
   return { items: items.slice(0, 500), text: text.join('\n'), missing, unsure, answers };
 }
 
-function parsePages(spec, total) {
-  const set = new Set();
-  String(spec || '').replace(/[〜～ー－]/g, '-').replace(/[、，]/g, ',').split(',').forEach(part => {
-    const m = part.trim().match(/^(\d+)(?:-(\d+))?$/);
+// ページ指定を数字の配列に（全角数字・「〜」「から」・「p」なども読む）
+function parseSpec(spec) {
+  let t = halfDigits(String(spec || ''))
+    .replace(/ページ|頁|枚目|[pPｐＰ]\.?/g, '')
+    .replace(/から|[〜～ー－‐−—―~]/g, '-')
+    .replace(/\s*-\s*/g, '-');
+  const out = [];
+  t.split(/[、，,・\s]+/).forEach(part => {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/);
     if (!m) return;
     const a = +m[1], b = m[2] ? +m[2] : a;
-    for (let i = Math.min(a, b); i <= Math.max(a, b) && i <= total; i++) if (i >= 1) set.add(i);
+    for (let i = Math.min(a, b); i <= Math.max(a, b) && out.length < 400; i++) out.push(i);
   });
-  const list = set.size ? [...set].sort((x, y) => x - y) : Array.from({ length: total }, (_, i) => i + 1);
-  return list.slice(0, 40);
+  return [...new Set(out)];
 }
+const ranges = list => {
+  const s = [...list].sort((a, b) => a - b), out = [];
+  for (const n of s) { const l = out[out.length - 1]; if (l && n === l[1] + 1) l[1] = n; else out.push([n, n]); }
+  return out.map(([a, b]) => (a === b ? `${a}` : `${a}〜${b}`)).join('、');
+};
+const userErr = msg => Object.assign(new Error(msg), { user: true });
 
 let pdfjsP = null;
 const pdfjsBase = () => path.dirname(require.resolve('pdfjs-dist/package.json'));
+const pageItems = tc => tc.items.filter(it => it.str && it.str.trim()).map(it => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.hypot(it.transform[2], it.transform[3]) || it.height || 10 }));
+// ページの上か下のはしにある数字を、プリントのページ番号とみなす
+function pageLabel(items, width, height) {
+  const cands = items.filter(it => /^\d{1,4}$/.test(halfDigits(it.s.trim())) && (it.y < height * 0.08 || it.y > height * 0.92));
+  if (!cands.length) return null;
+  const edge = it => Math.min(it.x, width - (it.x + (it.w || 0)));   // 左右のはしに近いものほどページ番号らしい
+  cands.sort((a, b) => edge(a) - edge(b));
+  return +halfDigits(cands[0].s.trim());
+}
 async function pdfPages(buf, spec) {
   pdfjsP = pdfjsP || import('pdfjs-dist/legacy/build/pdf.mjs');
   const pdfjs = await pdfjsP;
   const base = pdfjsBase();
   const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), cMapUrl: base + '/cmaps/', cMapPacked: true, standardFontDataUrl: base + '/standard_fonts/', isEvalSupported: false, verbosity: 0 }).promise;
-  const out = [];
   try {
-    for (const n of parsePages(spec, doc.numPages)) {
+    const total = doc.numPages;
+    const want = parseSpec(spec);
+    const cache = new Map();
+    const read = async n => {
+      if (cache.has(n)) return cache.get(n);
       const page = await doc.getPage(n);
-      const tc = await page.getTextContent();
-      out.push(tc.items.filter(it => it.str && it.str.trim()).map(it => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.hypot(it.transform[2], it.transform[3]) || it.height || 10 })));
-      page.cleanup();
+      const r = { items: pageItems(await page.getTextContent()), width: page.view[2] - page.view[0], height: page.view[3] - page.view[1] };
+      page.cleanup(); cache.set(n, r); return r;
+    };
+    let list, usedLabels = false;
+    if (String(spec || '').trim() && !want.length) throw userErr(`ページの書き方が読み取れませんでした。「1-4」や「26-29」のように書いてください。`);
+    if (!want.length) list = Array.from({ length: total }, (_, i) => i + 1);
+    else if (want.every(n => n >= 1 && n <= total)) list = want;
+    else {
+      // PDFの枚数をこえる数字 → プリントに印刷されたページ番号として探す
+      const byLabel = new Map();
+      for (let n = 1; n <= total; n++) { const r = await read(n); const lb = pageLabel(r.items, r.width, r.height); if (lb != null && !byLabel.has(lb)) byLabel.set(lb, n); }
+      list = want.map(n => byLabel.get(n)).filter(Boolean);
+      usedLabels = true;
+      if (!list.length) {
+        const labels = [...byLabel.keys()];
+        throw userErr(`そのページが見つかりませんでした。このPDFは全${total}枚${labels.length ? `（プリントのページ番号は ${ranges(labels)}）` : ''}です。`);
+      }
     }
+    list = [...new Set(list)].sort((a, b) => a - b).slice(0, 40);
+    const pages = [];
+    for (const n of list) pages.push((await read(n)).items);
+    const labels = [];
+    for (const n of list) { const r = await read(n); const lb = pageLabel(r.items, r.width, r.height); if (lb != null) labels.push(lb); }
+    const info = list.length === total ? `PDFの全${total}枚を読み取りました。` : `PDFの ${ranges(list)} 枚目${labels.length ? `（プリントの ${ranges(labels)} ページ）` : ''}を読み取りました。`;
+    return { pages, info: usedLabels ? info.replace('を読み取りました', 'を、プリントのページ番号で探して読み取りました') : info };
   } finally { await doc.destroy(); }
-  return out;
 }
 
 // 写真の文字読み取り（日本語）。1つの読み取り係を使い回し、順番に処理する
@@ -270,20 +312,20 @@ app.post('/api/extract', async (req, res) => {
   const files = body.files;
   if (!Array.isArray(files) || !files.length || files.length > 4) return res.status(400).json({ error: '写真・PDFは1〜4つにしてください' });
   try {
-    const pages = [];
+    const pages = [], infos = [];
     let ocrUsed = false, scanned = false;
     for (const d of files) {
       const m = /^data:(image\/(?:jpeg|png|webp|gif)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(String(d));
       if (!m) return res.status(400).json({ error: 'ファイルの形式が読み取れません（写真かPDFにしてください）' });
       const buf = Buffer.from(m[2], 'base64');
       if (m[1] === 'application/pdf') {
-        const ps = await pdfPages(buf, body.pages);
+        const { pages: ps, info } = await pdfPages(buf, body.pages);
         if (ps.reduce((a, p) => a + p.length, 0) < ps.length * 5) scanned = true;
-        pages.push(...ps);
+        pages.push(...ps); infos.push(info);
       } else { ocrUsed = true; pages.push(await ocrImage(buf)); }
     }
     const result = buildQuestions(pages.map(parsePage), ocrUsed);
-    const notes = [];
+    const notes = [...infos];
     if (scanned && !result.items.length) notes.push('このPDFには文字のデータが入っていません（スキャンした画像のPDF）。ページを写真で撮って送ってください。');
     else if (!result.items.length) notes.push('空欄（①など）と答えの組み合わせが見つかりませんでした。下の本文から、答えにしたい言葉を選んで問題を作れます。');
     if (result.items.length && result.missing) notes.push(`答えが見つからない空欄が${result.missing}個ありました（その空欄は問題にしていません）。`);
@@ -291,6 +333,7 @@ app.post('/api/extract', async (req, res) => {
     const note = notes.join('\n');
     res.json({ items: result.items, text: result.text.slice(0, 60000), note, ocr: ocrUsed, answers: result.answers });
   } catch (err) {
+    if (err && err.user) return res.status(400).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: '読み取りに失敗しました：' + (err && err.message ? err.message : 'unknown') });
   }
