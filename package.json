@@ -1,7 +1,7 @@
 {
-  "name": "destroy-or-avoid",
-  "version": "7.0.0",
-  "description": "Destroy or Avoid - online realtime action social-deduction game (fixed spaceship map + ghost carry + task direction markers edition)",
+  "name": "manabato",
+  "version": "0.1.0",
+  "description": "勉強で育てたモンスターで戦う陣取りバトル（試作）",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -10,7 +10,7 @@
     "node": ">=18"
   },
   "dependencies": {
-    "express": "^4.19.2",
-    "socket.io": "^4.7.5"
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
   }
 }
