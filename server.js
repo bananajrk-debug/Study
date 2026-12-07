@@ -1,76 +1,298 @@
 // =============================================================
 //  マナバト（仮） server.js
 //  勉強で育てたモンスターで戦う「5×5陣取りバトル」
-//  ・Express … index.html の配信 / 写真→一問一答API
+//  ・Express … index.html の配信 / 写真・PDF → 一問一答（外部APIなし）
 //  ・Socket.io … 5桁ルームのオンライン対戦・CPU対戦
-//  ※ 写真から問題を作る機能は、Render の環境変数に
-//     ANTHROPIC_API_KEY を設定すると動きます
+//  PDF は pdfjs-dist で文字を取り出し、写真は tesseract.js（日本語）で
+//  文字を読み取ります。どちらもこのサーバーの中だけで動きます。
 // =============================================================
 const express = require('express');
 const http = require('http');
 const path = require('path');
+const os = require('os');
 const { Server } = require('socket.io');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 const PORT = process.env.PORT || 3000;
-const MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
 
 app.use(express.json({ limit: '30mb' }));
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
-app.get('/api/status', (req, res) => res.json({ ai: !!process.env.ANTHROPIC_API_KEY }));
 
 // -------------------------------------------------------------
-//  写真 → 一問一答（写真にない問題は作らせない）
+//  写真・PDF → 一問一答
+//  空欄（①など）と解答欄の答えを番号で組み合わせて問題にする。
+//  書かれていない問題は作らない（AIは使わない）。
 // -------------------------------------------------------------
-const GEN_PROMPT = (subject) => `あなたは、学習プリントや教科書の写真から一問一答を作るツールです。科目：${subject}
+const CIRC = {};
+for (let i = 0; i < 20; i++) CIRC[String.fromCharCode(0x2460 + i)] = i + 1;   // ①〜⑳
+for (let i = 0; i < 15; i++) CIRC[String.fromCharCode(0x3251 + i)] = 21 + i;  // ㉑〜㉟
+for (let i = 0; i < 15; i++) CIRC[String.fromCharCode(0x32B1 + i)] = 36 + i;  // ㊱〜㊿
+const C = '[①-⑳㉑-㉟㊱-㊿]';
+const RE_LEAD_C = new RegExp('^(' + C + ')(.*)$');
+const RE_TOKEN = new RegExp('（(' + C + '?)）|(' + C + ')', 'g');
 
-【必ず守るルール】
-1. 問題にしてよいのは、写真の中にある「空欄（（ ① ）など）」「赤字」「マーカーや下線で強調された語句」と、それに対応する解答だけです。
-2. 答えは、写真に書かれている文字をそのまま写してください。補足・別名・カッコ書き・読みがなを足してはいけません。
-3. 問題文は、その語句が出てくる写真の中の文をもとに作ってください。写真に書かれていない知識・年号・人物・説明を足してはいけません。
-4. 文字がかすれている・読み取れない・自信がない箇所は、推測で埋めずに作らないでください。
-5. 解答欄に答えが書かれていない空欄は、作らないでください。
+// 空白は、英数字どうしの間だけ残す
+const squash = t => String(t).replace(/[\s　]+/g, (m, off, s) => (/[A-Za-z0-9]/.test(s[off - 1] || '') && /[A-Za-z0-9]/.test(s[off + m.length] || '') ? ' ' : '')).trim();
+const fullParen = t => t.replace(/\(/g, '（').replace(/\)/g, '）');
 
-【出力】JSON配列だけを出力してください。説明文は不要です。
-[{"q":"問題文（〜は？の形）","a":"答え","src":"もとになった写真の中の文（そのまま、80字以内）"}]`;
-
-app.post('/api/generate', async (req, res) => {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return res.status(503).json({ error: 'サーバーにAPIキーが設定されていません（ANTHROPIC_API_KEY）' });
-  const { images, subject } = req.body || {};
-  if (!Array.isArray(images) || !images.length || images.length > 4) {
-    return res.status(400).json({ error: '写真は1〜4枚にしてください' });
+const byX = (a, b) => (Math.abs(a.x - b.x) < 1.5 ? a.i - b.i : a.x - b.x);  // 同じ位置なら元の順番
+const halfDigits = t => t.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+function groupLines(items) {
+  const sorted = items.slice().sort((a, b) => b.y - a.y || byX(a, b));
+  const lines = [];
+  for (const it of sorted) {
+    const ln = lines[lines.length - 1];
+    if (ln && Math.abs(ln.y - it.y) <= Math.max(2.5, Math.min(ln.h, it.h) * 0.45)) { ln.items.push(it); ln.h = Math.max(ln.h, it.h); }
+    else lines.push({ y: it.y, h: it.h, items: [it] });
   }
-  const content = [];
-  for (const d of images) {
-    const m = /^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(String(d));
-    if (!m) return res.status(400).json({ error: '画像の形式が読み取れません' });
-    if (m[2].length > 7_000_000) return res.status(400).json({ error: '画像が大きすぎます' });
-    content.push({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } });
+  for (const ln of lines) {
+    ln.items.sort(byX);
+    ln.x = ln.items[0].x;
+    ln.text = squash(ln.items.map(i => i.s).join(''));
   }
-  content.push({ type: 'text', text: GEN_PROMPT(String(subject || '').slice(0, 30)) });
+  return lines;
+}
+const median = a => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+
+function cleanAns(t) {
+  return squash(fullParen(t).replace(new RegExp('（[^）]*(順不同|' + C + ')[^）]*）', 'g'), '')).replace(/^[・、。:：_@\-ー－|｜]+|[・、。_|｜]+$/g, '');
+}
+
+// 1ページ分：解答欄（右側にそろった丸数字の列）と本文に分ける
+function parsePage(items) {
+  items = items.filter(it => it.s && it.s.trim()).map((it, i) => ({ ...it, i }));
+  if (!items.length) return { ans: [], blocks: [] };
+  const W = Math.max(...items.map(i => i.x + (i.w || 0)));
+  const hMed = median(items.map(i => i.h)) || 10;
+  // 解答欄：行頭の丸数字が同じx位置にたくさん並んでいる列
+  const leads = items.filter(it => RE_LEAD_C.test(it.s.trim()) && it.x > W * 0.45);
+  let colX = Infinity;
+  const clusters = [];
+  for (const it of leads) {
+    const c = clusters.find(c => Math.abs(c.x - it.x) <= hMed * 0.7);
+    if (c) { c.n++; c.ys.push(it.y); } else clusters.push({ x: it.x, n: 1, ys: [it.y] });
+  }
+  clusters.sort((a, b) => b.n - a.n);
+  const ans = [];
+  if (clusters.length && clusters[0].n >= 3) {
+    const cl = clusters[0];
+    colX = cl.x;
+    const top = Math.max(...cl.ys) + hMed * 0.6, bottom = Math.min(...cl.ys) - hMed * 3;
+    const right = items.filter(it => it.x >= colX - hMed * 0.5 && it.y <= top && it.y >= bottom);
+    // 行ごとに「番号つきの答え」か「前の答えの続き」か「番号が読めなかった答え」に分ける
+    const rows = [];
+    for (const ln of groupLines(right)) {
+      const m = ln.text.match(RE_LEAD_C);
+      const last = rows[rows.length - 1];
+      if (m && Math.abs(ln.x - colX) <= hMed * 0.8) rows.push({ n: CIRC[m[1]], a: m[2], y: ln.y });
+      else if (last && last.y - ln.y < hMed * 1.6) { last.a += ln.text; last.y = ln.y; }   // 2行にまたがる答え
+      else rows.push({ n: 0, a: ln.text, y: ln.y });
+    }
+    // 番号つきの行から、1つ分の行の間隔をはかる
+    const known = rows.filter(r => r.n);
+    const steps = [];
+    for (let k = 1; k < known.length; k++) { const dn = known[k].n - known[k - 1].n; if (dn > 0) steps.push((known[k - 1].y - known[k].y) / dn); }
+    const step = median(steps) || hMed * 2.8;
+    // 読めなかった番号は、近くの番号つきの行からの距離で決める
+    for (const r of rows) {
+      if (r.n) continue;
+      let best = null;
+      for (const k of known) if (!best || Math.abs(k.y - r.y) < Math.abs(best.y - r.y)) best = k;
+      if (best) { r.n = best.n + Math.round((best.y - r.y) / step); r.guess = true; }
+    }
+    const seenN = new Set();
+    for (const r of rows) {
+      r.a = cleanAns(r.a);
+      if (r.n >= 1 && r.a && !seenN.has(r.n)) { seenN.add(r.n); ans.push({ n: r.n, a: r.a, sure: !r.guess }); }
+    }
+  }
+  // 本文：解答欄より左
+  const body = items.filter(it => it.x + Math.min(it.w || 0, hMed) < colX - hMed * 0.3);
+  // 段落番号（行頭の小さな「１」「１0」など）は何個の部品か。違えば0
+  const paraNumLen = ln => {
+    let k = 0, digits = '';
+    while (k < ln.items.length && /^[0-9０-９]{1,2}$/.test(ln.items[k].s.trim()) && (digits + ln.items[k].s.trim()).length <= 2) { digits += ln.items[k].s.trim(); k++; }
+    if (!k) return 0;
+    const lastD = ln.items[k - 1], next = ln.items[k];
+    const width = lastD.x + (lastD.w || 0) - ln.items[0].x;
+    return next && width <= lastD.h * 1.6 && next.x - (lastD.x + (lastD.w || 0)) > lastD.h * 0.6 ? k : 0;
+  };
+  const lines = groupLines(body);
+  const gaps = [];
+  for (let k = 1; k < lines.length; k++) gaps.push(lines[k - 1].y - lines[k].y);
+  const gapLim = (median(gaps) || hMed * 1.7) * 1.6;
+  const blocks = [];
+  let cur = null, lastY = null;
+  for (const ln of lines) {
+    let text = ln.text, startNew = !cur || lastY - ln.y > gapLim;
+    const pn = paraNumLen(ln);
+    if (pn) { startNew = true; text = squash(ln.items.slice(pn).map(i => i.s).join('')); }
+    if (startNew) { cur = { text: '' }; blocks.push(cur); }
+    cur.text += halfDigits(fullParen(text));
+    lastY = ln.y;
+  }
+  return { ans, blocks: blocks.filter(b => b.text) };
+}
+
+// 文の範囲（。で区切る。長い文は空欄のまわりだけ）
+function sentenceRange(text, start, end) {
+  let p = Math.max(text.lastIndexOf('。', start - 1), text.lastIndexOf('？', start - 1)) + 1;
+  let q = text.indexOf('。', end);
+  q = q < 0 ? text.length : q + 1;
+  if (q - p > 110) {
+    let a = start, b = end;
+    while (a > p && (end - a) < 55) { const i = text.lastIndexOf('、', a - 2); if (i < p) { a = p; break; } a = i + 1; }
+    while (b < q && (b - start) < 55) { const i = text.indexOf('、', b + 1); if (i < 0 || i >= q) { b = q; break; } b = i + 1; }
+    return [a, b, a > p, b < q];
+  }
+  return [p, q, false, false];
+}
+
+// ocr：写真の読み取りのとき。番号の読みまちがいで答えがずれやすいので、
+//      答えは空にして「候補」（その番号と前後の番号の答え）だけを渡す
+function buildQuestions(pages, ocr) {
+  const sections = [];
+  let sec = null;
+  for (const pg of pages) {
+    const toks = [];
+    for (const bl of pg.blocks) {
+      bl.tokens = [];
+      RE_TOKEN.lastIndex = 0;
+      let m;
+      while ((m = RE_TOKEN.exec(bl.text))) bl.tokens.push({ start: m.index, end: m.index + m[0].length, full: m[2] == null, ch: m[1] || m[2] || '', sure: !!(m[1] || m[2]) });
+      toks.push(...bl.tokens);
+    }
+    const startsNew = pg.ans.some(e => e.n === 1) || toks.some(t => CIRC[t.ch] === 1);
+    if (!sec || startsNew) { sec = { ans: new Map(), blocks: [], last: 0 }; sections.push(sec); }
+    for (const bl of pg.blocks) {
+      for (const t of bl.tokens) { t.n = t.ch ? CIRC[t.ch] : sec.last + 1; sec.last = t.n; }
+      sec.blocks.push(bl);
+    }
+    for (const e of pg.ans) if (e.a && !sec.ans.has(e.n)) sec.ans.set(e.n, e.a);
+  }
+  const items = [], text = [];
+  let missing = 0, unsure = 0;
+  for (const s of sections) {
+    const seen = new Set();
+    const fill = (bl, a, b, target) => {
+      let out = '', pos = a;
+      for (const t of bl.tokens) {
+        if (t.start < a || t.end > b) continue;
+        out += bl.text.slice(pos, t.start);
+        if (t.n === target) out += t.full ? '（　　）' : '　　';
+        else out += (!ocr && s.ans.get(t.n)) || '（　）';
+        pos = t.end;
+      }
+      return out + bl.text.slice(pos, b);
+    };
+    for (const bl of s.blocks) {
+      for (const t of bl.tokens) {
+        if (seen.has(t.n)) continue;
+        seen.add(t.n);
+        const a = s.ans.get(t.n);
+        const [p, q, cutL, cutR] = sentenceRange(bl.text, t.start, t.end);
+        const qText = ((cutL ? '…' : '') + fill(bl, p, q, t.n) + (cutR ? '…' : '')).slice(0, 300);
+        const src = ((cutL ? '…' : '') + bl.text.slice(p, q) + (cutR ? '…' : '')).slice(0, 200);
+        if (ocr) {
+          const cands = [...new Set([t.n, t.n - 1, t.n + 1].map(k => s.ans.get(k)).filter(Boolean))].slice(0, 3);
+          unsure++;
+          items.push({ q: qText, a: '', cands, src, sec: sections.indexOf(s) + 1, n: t.n });
+          continue;
+        }
+        if (!a) { missing++; continue; }
+        items.push({ q: qText, a: a.slice(0, 80), src, sec: sections.indexOf(s) + 1, n: t.n });
+      }
+      if (/。/.test(bl.text)) text.push(ocr ? bl.text : fill(bl, 0, bl.text.length, -1));
+    }
+  }
+  const answers = ocr ? sections.map(s => [...s.ans].sort((x, y) => x[0] - y[0]).map(([n, a]) => ({ n, a }))) : [];
+  return { items: items.slice(0, 500), text: text.join('\n'), missing, unsure, answers };
+}
+
+function parsePages(spec, total) {
+  const set = new Set();
+  String(spec || '').replace(/[〜～ー－]/g, '-').replace(/[、，]/g, ',').split(',').forEach(part => {
+    const m = part.trim().match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) return;
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    for (let i = Math.min(a, b); i <= Math.max(a, b) && i <= total; i++) if (i >= 1) set.add(i);
+  });
+  const list = set.size ? [...set].sort((x, y) => x - y) : Array.from({ length: total }, (_, i) => i + 1);
+  return list.slice(0, 40);
+}
+
+let pdfjsP = null;
+const pdfjsBase = () => path.dirname(require.resolve('pdfjs-dist/package.json'));
+async function pdfPages(buf, spec) {
+  pdfjsP = pdfjsP || import('pdfjs-dist/legacy/build/pdf.mjs');
+  const pdfjs = await pdfjsP;
+  const base = pdfjsBase();
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), cMapUrl: base + '/cmaps/', cMapPacked: true, standardFontDataUrl: base + '/standard_fonts/', isEvalSupported: false, verbosity: 0 }).promise;
+  const out = [];
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: MODEL, max_tokens: 8000, messages: [{ role: 'user', content }] }),
-    });
-    const data = await r.json();
-    if (!r.ok) return res.status(502).json({ error: 'AIの呼び出しに失敗しました：' + (data.error?.message || r.status) });
-    const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
-    const s = text.indexOf('['), e = text.lastIndexOf(']');
-    if (s < 0 || e < s) return res.json({ items: [] });
-    let arr = [];
-    try { arr = JSON.parse(text.slice(s, e + 1)); } catch { return res.json({ items: [] }); }
-    const items = (Array.isArray(arr) ? arr : [])
-      .filter(x => x && typeof x.q === 'string' && typeof x.a === 'string' && x.q.trim() && x.a.trim())
-      .slice(0, 200)
-      .map(x => ({ q: x.q.trim().slice(0, 300), a: x.a.trim().slice(0, 80), src: String(x.src || '').trim().slice(0, 200) }));
-    res.json({ items });
+    for (const n of parsePages(spec, doc.numPages)) {
+      const page = await doc.getPage(n);
+      const tc = await page.getTextContent();
+      out.push(tc.items.filter(it => it.str && it.str.trim()).map(it => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.hypot(it.transform[2], it.transform[3]) || it.height || 10 })));
+      page.cleanup();
+    }
+  } finally { await doc.destroy(); }
+  return out;
+}
+
+// 写真の文字読み取り（日本語）。1つの読み取り係を使い回し、順番に処理する
+let ocrWorker = null, ocrQueue = Promise.resolve();
+async function getOcr() {
+  if (ocrWorker) return ocrWorker;
+  const { createWorker } = require('tesseract.js');
+  const langPath = path.join(path.dirname(require.resolve('@tesseract.js-data/jpn/package.json')), '4.0.0_best_int');
+  ocrWorker = await createWorker('jpn', 1, { langPath, gzip: true, cachePath: path.join(os.tmpdir(), 'tess'), logger: () => {} });
+  return ocrWorker;
+}
+function ocrImage(buf) {
+  const job = ocrQueue.then(async () => {
+    const w = await getOcr();
+    const { data } = await w.recognize(buf, {}, { blocks: true });
+    const words = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)));
+    return words.filter(wd => wd.text && wd.text.trim() && wd.confidence > 20 && !/^[|｜_¦\[\]{}<>＞]+$/.test(wd.text.trim())).map(wd => ({
+      s: wd.text.replace(/[|｜¦]/g, ''),
+      x: wd.bbox.x0, y: -(wd.bbox.y0 + wd.bbox.y1) / 2, w: wd.bbox.x1 - wd.bbox.x0, h: wd.bbox.y1 - wd.bbox.y0,
+    }));
+  });
+  ocrQueue = job.catch(() => {});
+  return job;
+}
+
+app.post('/api/extract', async (req, res) => {
+  const body = req.body || {};
+  const files = body.files;
+  if (!Array.isArray(files) || !files.length || files.length > 4) return res.status(400).json({ error: '写真・PDFは1〜4つにしてください' });
+  try {
+    const pages = [];
+    let ocrUsed = false, scanned = false;
+    for (const d of files) {
+      const m = /^data:(image\/(?:jpeg|png|webp|gif)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(String(d));
+      if (!m) return res.status(400).json({ error: 'ファイルの形式が読み取れません（写真かPDFにしてください）' });
+      const buf = Buffer.from(m[2], 'base64');
+      if (m[1] === 'application/pdf') {
+        const ps = await pdfPages(buf, body.pages);
+        if (ps.reduce((a, p) => a + p.length, 0) < ps.length * 5) scanned = true;
+        pages.push(...ps);
+      } else { ocrUsed = true; pages.push(await ocrImage(buf)); }
+    }
+    const result = buildQuestions(pages.map(parsePage), ocrUsed);
+    const notes = [];
+    if (scanned && !result.items.length) notes.push('このPDFには文字のデータが入っていません（スキャンした画像のPDF）。ページを写真で撮って送ってください。');
+    else if (!result.items.length) notes.push('空欄（①など）と答えの組み合わせが見つかりませんでした。下の本文から、答えにしたい言葉を選んで問題を作れます。');
+    if (result.items.length && result.missing) notes.push(`答えが見つからない空欄が${result.missing}個ありました（その空欄は問題にしていません）。`);
+    if (ocrUsed && result.items.length) notes.push('写真は番号や文字の読みまちがいが起きやすいので、答えは「候補」から選ぶか入力してください。答えが空の問題は保存されません。');
+    const note = notes.join('\n');
+    res.json({ items: result.items, text: result.text.slice(0, 60000), note, ocr: ocrUsed, answers: result.answers });
   } catch (err) {
-    res.status(502).json({ error: 'AIに接続できませんでした' });
+    console.error(err);
+    res.status(500).json({ error: '読み取りに失敗しました：' + (err && err.message ? err.message : 'unknown') });
   }
 });
 
