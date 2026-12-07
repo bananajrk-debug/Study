@@ -138,6 +138,9 @@ details.card summary{font-weight:900;cursor:pointer;min-height:32px}
 .photos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
 .ph{position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:var(--bg)}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph.pdf{display:grid;place-items:center;align-content:center;gap:4px;padding:8px;text-align:center;background:#fdecec;color:var(--bad)}
+.ph.pdf b{font-size:20px;font-weight:900}
+.ph.pdf small{font-size:11px;color:var(--ink);word-break:break-all;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .ph button{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:50%;border:0;background:#000a;color:#fff;font-weight:900}
 .addph{display:grid;place-items:center;aspect-ratio:3/4;border-radius:12px;border:2px dashed #c9c1f2;color:var(--pri);font-weight:900;font-size:14px;text-align:center;cursor:pointer;background:#faf8ff}
 .edlist{list-style:none;padding:0;margin:10px 0;display:grid;gap:10px;counter-reset:q}
@@ -149,7 +152,16 @@ details.card summary{font-weight:900;cursor:pointer;min-height:32px}
 .src{font-size:13px;color:var(--mute);margin:6px 0 0;line-height:1.5}
 .src b{color:var(--ink)}
 .thumbs{display:flex;gap:6px;overflow-x:auto;margin:8px 0}
-.thumbs img{height:110px;border-radius:10px;flex:none}
+.thumb{border:0;padding:0;background:none;flex:none}
+.thumbs img{height:110px;border-radius:10px;display:block}
+.zoom img{width:100%;border-radius:12px;display:block;margin-bottom:12px}
+.notebox{background:var(--bg);border-radius:14px;padding:10px 14px;margin:10px 0;font-size:14px}
+.notebox p{margin:4px 0}
+.edlist li.need{background:#fff4d6;box-shadow:inset 0 0 0 2px #ffd23f}
+.cands{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cands .chip{min-height:38px}
+.cands select{flex:1 1 180px;min-height:40px;font-size:14px;padding:6px 10px}
+.srctext{min-height:260px;font-size:15px;line-height:1.8;background:#faf8ff}
 .spin{width:54px;height:54px;border-radius:50%;border:6px solid var(--line);border-top-color:var(--pri);margin:10px auto;animation:sp 1s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 </style>
@@ -533,7 +545,7 @@ function makeOptions(q, pool, field = 'a') {
 /* =========================================================
    画面
    ========================================================= */
-const UI = { screen: 'home', param: null, study: null, make: null, battle: { phase: 'setup', line: null, diff: 'normal' }, ai: null };
+const UI = { screen: 'home', param: null, study: null, make: null, battle: { phase: 'setup', line: null, diff: 'normal' } };
 const TABS = [
   ['home', 'ホーム', '<path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z" fill="currentColor"/>'],
   ['study', '勉強', '<path d="M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 6v14" stroke="currentColor" stroke-width="2"/>'],
@@ -655,35 +667,57 @@ function subjOptions(sel) {
 }
 function vMake() {
   const mk = UI.make || (UI.make = { step: 'pick', subj: '歴史総合', name: '', images: [], items: [], editId: null, fromPhoto: false });
-  if (mk.step === 'loading') return `<section class="card" style="text-align:center"><div class="spin"></div><h2>写真を読み取っています…</h2><p class="note">空欄・赤字・マーカーの部分だけを問題にしています。写真にない問題は作りません。</p></section>`;
+  if (mk.step === 'loading') {
+    const photo = mk.images.some(f => !f.pdf);
+    return `<section class="card" style="text-align:center"><div class="spin"></div><h2>読み取っています…</h2><p class="note">${photo ? '写真の文字の読み取りは、1枚10秒〜1分くらいかかります。' : 'PDFの文字を読み取っています。'}この画面のまま待ってね。<br>空欄（①など）と解答欄の答えを組み合わせて問題にします。書かれていない問題は作りません。</p></section>`;
+  }
   if (mk.step === 'edit') {
+    const photos = mk.images.filter(f => !f.pdf);
+    const need = mk.items.filter(it => !String(it.a || '').trim()).length;
+    const ansOpts = sec => ((mk.answers || [])[sec - 1] || []).map(x => `<option value="${esc(x.a)}">${x.n}. ${esc(x.a)}</option>`).join('');
     return `<section class="card"><h2>${mk.editId ? '問題セットを編集' : 'できた問題をチェック'}</h2>
-      <label class="f">セットの名前<input data-inp="mkName" value="${esc(mk.name)}" maxlength="40"></label>
+      <label class="f">セットの名前<input data-inp="mkName" value="${esc(mk.name)}" maxlength="40" placeholder="${esc(mk.subj)}・${dstr().slice(5).replace('-', '/')}"></label>
       <label class="f">科目<select data-chg="mkSubj">${subjOptions(mk.subj)}</select></label>
-      ${mk.images.length ? `<div class="thumbs">${mk.images.map(s => `<img src="${s}" alt="元の写真">`).join('')}</div>` : ''}
-      <p class="note">読み取りミスがあれば直してください。「元の文」と見比べて、写真にない問題があれば削除してください。</p>
-      <ol class="edlist">${mk.items.map((it, k) => `<li><div class="edrow"><textarea data-inp="edQ" data-k="${k}" placeholder="問題文">${esc(it.q)}</textarea><div class="ans"><input data-inp="edA" data-k="${k}" value="${esc(it.a)}" placeholder="答え"><button data-act="edDel" data-k="${k}" aria-label="この問題を削除">削除</button></div></div>${it.src ? `<p class="src"><b>元の文</b>　${esc(it.src)}</p>` : ''}</li>`).join('')}</ol>
+      ${mk.note ? `<div class="notebox">${mk.note.split('\n').map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
+      ${photos.length ? `<div class="thumbs">${photos.map((f, k) => `<button class="thumb" data-act="zoom" data-k="${k}" aria-label="写真を大きく見る"><img src="${f.src}" alt="元の写真${k + 1}"></button>`).join('')}</div><p class="note" style="margin-top:0">写真をタップすると大きく見られます</p>` : ''}
+      <p class="note">読みまちがいがあれば直してください。「元の文」と見比べて、まちがった問題は削除してください。${need ? `<br><b style="color:var(--bad)">答えが空の問題が ${need} 問あります（空のままだと保存されません）</b>` : ''}</p>
+      <ol class="edlist">${mk.items.map((it, k) => `<li class="${String(it.a || '').trim() ? '' : 'need'}"><div class="edrow"><textarea data-inp="edQ" data-k="${k}" placeholder="問題文">${esc(it.q)}</textarea><div class="ans"><input data-inp="edA" data-k="${k}" value="${esc(it.a)}" placeholder="${it.cands ? '答え（候補から選ぶか入力）' : '答え'}"><button data-act="edDel" data-k="${k}" aria-label="この問題を削除">削除</button></div>
+        ${it.cands ? `<div class="cands">${it.cands.map(c => `<button class="chip" data-act="edCand" data-k="${k}" data-v="${esc(c)}" aria-pressed="${it.a === c}">${esc(c)}</button>`).join('')}${ansOpts(it.sec) ? `<select data-chg="edPick" data-k="${k}" aria-label="ほかの答えから選ぶ"><option value="">ほかの答えから選ぶ</option>${ansOpts(it.sec)}</select>` : ''}</div>` : ''}
+        </div>${it.src ? `<p class="src"><b>元の文</b>　${esc(it.src)}</p>` : ''}</li>`).join('')}</ol>
       <button class="btn ghost" data-act="edAdd" style="width:100%">＋ 問題を追加</button>
-      <div class="row"><button class="btn big" data-act="edSave">保存する（${mk.items.length}問）</button></div>
+      ${mk.text ? `<h3 style="margin-top:20px">本文から問題を作る</h3><p class="note">答えにしたい言葉を指でなぞって選んでから、下のボタンを押してください。その文の中で、選んだところが空欄になります。</p>
+        <textarea id="srcText" class="srctext" readonly>${esc(mk.text)}</textarea>
+        <button class="btn" data-act="edSel" data-keepsel style="width:100%;margin-top:8px">選んだところを答えにする</button>` : ''}
+      <div class="row"><button class="btn big" data-act="edSave">保存する（${mk.items.length - need}問）</button></div>
       <div class="row"><button class="btn ghost" data-act="edCancel">やめる</button>${mk.editId ? '<button class="btn danger" data-act="edDelSet">セットを削除</button>' : ''}</div></section>`;
   }
-  const ai = UI.ai;
-  return `<section class="card"><h2>写真から一問一答を作る</h2>
+  return `<section class="card"><h2>写真・PDFから一問一答を作る</h2>
     <label class="f">科目<select data-chg="mkSubj">${subjOptions(mk.subj)}</select></label>
     <label class="f">セットの名前<input data-inp="mkName" value="${esc(mk.name)}" placeholder="${esc(mk.subj)}・${dstr().slice(5).replace('-', '/')}" maxlength="40"></label>
-    <div class="photos">${mk.images.map((s, k) => `<div class="ph"><img src="${s}" alt="写真${k + 1}"><button data-act="mkRm" data-k="${k}" aria-label="写真を外す">×</button></div>`).join('')}${mk.images.length < 4 ? `<label class="addph">＋写真<br>（最大4枚）<input type="file" accept="image/*" multiple data-chg="mkFile" hidden></label>` : ''}</div>
-    <p class="note">${ai === false ? 'いまはAIが使えません（サーバーに ANTHROPIC_API_KEY が未設定）。手入力なら作れます。' : 'プリントの空欄・赤字・マーカー部分だけを問題にします。写真にない問題は作りません。'}</p>
-    <button class="btn big" data-act="mkGen" ${mk.images.length && ai !== false ? '' : 'disabled'}>AIで一問一答を作る</button>
+    <div class="photos">${mk.images.map((f, k) => `<div class="ph${f.pdf ? ' pdf' : ''}">${f.pdf ? `<b>PDF</b><small>${esc(f.name)}</small>` : `<img src="${f.src}" alt="写真${k + 1}">`}<button data-act="mkRm" data-k="${k}" aria-label="外す">×</button></div>`).join('')}${mk.images.length < 4 ? `<label class="addph">＋写真<br>・PDF<input type="file" accept="image/*,application/pdf,.pdf" multiple data-chg="mkFile" hidden></label>` : ''}</div>
+    ${mk.images.some(f => f.pdf) ? `<label class="f">PDFのページ（例：1-4　空欄なら全部）<input data-inp="mkPages" value="${esc(mk.pages || '')}" inputmode="numeric" placeholder="1-4"></label>` : ''}
+    <div class="notebox"><p><b>PDF（おすすめ）</b>　空欄（①など）と解答欄の答えを番号で組み合わせて、自動で問題にします。</p><p><b>写真</b>　文字を読み取って問題の形にします。番号の読みまちがいが起きやすいので、答えは候補から選ぶか入力します。</p><p>どちらも、書かれていない問題は作りません。</p></div>
+    <button class="btn big" data-act="mkGen" ${mk.images.length ? '' : 'disabled'} style="margin-top:12px">読み取って一問一答を作る</button>
     <div class="row"><button class="btn ghost" data-act="mkManual">手入力で作る</button><button class="btn ghost" data-act="demo">お試しセット</button></div></section>`;
 }
+// 写真を縮める。読み取り用には、赤字も黒く見えるように緑チャンネルで白黒にした画像も作る
 function downscale(file) {
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
       const k = Math.min(1, 1600 / Math.max(img.width, img.height));
       const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.85));
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      const src = c.toDataURL('image/jpeg', 0.85);
+      const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+      let lo = 255, hi = 0;
+      for (let i = 1; i < p.length; i += 4) { if (p[i] < lo) lo = p[i]; if (p[i] > hi) hi = p[i]; }
+      const span = Math.max(1, hi - lo);
+      for (let i = 0; i < p.length; i += 4) { const v = Math.round((p[i + 1] - lo) * 255 / span); p[i] = p[i + 1] = p[i + 2] = v; }
+      g.putImageData(d, 0, 0);
+      res({ src, ocr: c.toDataURL('image/jpeg', 0.88) });
     };
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('画像を読めませんでした')); };
     img.src = url;
@@ -693,6 +727,8 @@ function saveSet() {
   const mk = UI.make;
   const items = mk.items.map(it => ({ ...it, q: (it.q || '').trim(), a: (it.a || '').trim() })).filter(it => it.q && it.a);
   if (!items.length) { toast('問題と答えを1つ以上入れてください', 'bad'); return; }
+  const dropped = mk.items.length - items.length;
+  if (dropped) toast(`答えか問題文が空の${dropped}問は保存しませんでした`);
   const line = SUBJ2LINE[mk.subj];
   const wasNew = !lineSets(line).length;
   const name = (mk.name || '').trim() || `${mk.subj}・${dstr().slice(5).replace('-', '/')}`;
@@ -951,15 +987,34 @@ const ACT = {
     const mk = UI.make; if (!mk.images.length) return;
     mk.step = 'loading'; render();
     try {
-      const r = await fetch('/api/generate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ images: mk.images, subject: mk.subj }) });
+      const r = await fetch('/api/extract', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ files: mk.images.map(f => f.ocr || f.src), pages: mk.pages || '' }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || '読み取りに失敗しました');
-      mk.items = (d.items || []).map(x => ({ q: x.q, a: x.a, src: x.src }));
+      mk.items = (d.items || []).map(x => ({ q: x.q, a: x.a, src: x.src, cands: x.cands, sec: x.sec }));
+      mk.text = d.text || ''; mk.note = d.note || ''; mk.answers = d.answers || [];
       mk.fromPhoto = true; mk.step = 'edit';
-      if (!mk.items.length) toast('問題にできる部分（空欄・赤字・マーカー）が見つかりませんでした', 'bad');
-      else toast(`${mk.items.length}問できました。チェックしてね`, 'good');
+      if (mk.items.length) toast(`${mk.items.length}問できました。チェックしてね`, 'good');
     } catch (e) { mk.step = 'pick'; toast(e.message || '読み取りに失敗しました', 'bad'); }
     if (UI.screen === 'make') render();
+  },
+  zoom: el => { const f = UI.make.images.filter(x => !x.pdf)[+el.dataset.k]; if (f) modal(`<div class="card zoom"><img src="${f.src}" alt="元の写真"><button class="btn big" data-act="close">とじる</button></div>`); },
+  edCand: el => { const it = UI.make.items[+el.dataset.k]; if (it) { it.a = el.dataset.v; render(); } },
+  edSel: () => {
+    const ta = $('#srcText'); if (!ta) return;
+    const s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
+    const sel = v.slice(s, e).trim();
+    if (!sel) return toast('答えにしたい言葉を、指でなぞって選んでね', 'bad');
+    if (sel.length > 40 || /[。\n]/.test(sel)) return toast('答えは短い言葉にしてね（文の区切りをまたがない）', 'bad');
+    const p = Math.max(v.lastIndexOf('。', s - 1), v.lastIndexOf('\n', s - 1)) + 1;
+    let q = v.length;
+    for (const ch of ['。', '\n']) { const i = v.indexOf(ch, e); if (i >= 0) q = Math.min(q, ch === '。' ? i + 1 : i); }
+    const sentence = v.slice(p, q).trim();
+    const lead = v.slice(p, s), tail = v.slice(e, q);
+    UI.make.items.push({ q: (lead + '（　　）' + tail).trim(), a: sel, src: sentence });
+    const top = ta.scrollTop;
+    render();
+    const t2 = $('#srcText'); if (t2) { t2.scrollTop = top; }
+    toast(`「${sel}」の問題を追加しました（${UI.make.items.length}問目）`, 'good');
   },
   edAdd: () => { UI.make.items.push({ q: '', a: '', src: '' }); render(); const t = document.querySelectorAll('.edlist textarea'); if (t.length) t[t.length - 1].focus(); },
   edDel: el => { UI.make.items.splice(+el.dataset.k, 1); render(); },
@@ -1016,18 +1071,29 @@ const FORMS = {
   },
 };
 const CHG = {
+  edPick: el => { const it = UI.make.items[+el.dataset.k]; if (it && el.value) { it.a = el.value; render(); } },
   stLine: el => { UI.study.line = el.value; UI.study.set = 'all'; render(); },
   stSet: el => { UI.study.set = el.value; render(); },
   mkSubj: el => { UI.make.subj = el.value; if (UI.make.step !== 'edit') render(); },
   mkFile: async el => {
     const mk = UI.make, files = [...el.files].slice(0, 4 - mk.images.length);
-    for (const f of files) { try { mk.images.push(await downscale(f)); } catch (e) { toast(e.message, 'bad'); } }
+    for (const f of files) {
+      try {
+        if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+          if (f.size > 20 * 1024 * 1024) { toast('PDFは20MBまでにしてください', 'bad'); continue; }
+          const src = await new Promise((ok, ng) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^;]*;/, 'data:application/pdf;')); r.onerror = () => ng(new Error('PDFを読めませんでした')); r.readAsDataURL(f); });
+          mk.images.push({ src, pdf: true, name: f.name });
+        } else mk.images.push({ ...(await downscale(f)), pdf: false, name: f.name });
+      } catch (e) { toast(e.message, 'bad'); }
+    }
+    el.value = '';
     render();
   },
 };
 const INP = {
   setName: el => { S.name = el.value.slice(0, 12); save(); },
   mkName: el => { UI.make.name = el.value; },
+  mkPages: el => { UI.make.pages = el.value; },
   edQ: el => { UI.make.items[+el.dataset.k].q = el.value; },
   edA: el => { UI.make.items[+el.dataset.k].a = el.value; },
 };
@@ -1038,12 +1104,12 @@ document.addEventListener('click', e => {
   if (el.disabled) return;
   ACT[el.dataset.act] && ACT[el.dataset.act](el, e);
 });
+document.addEventListener('pointerdown', e => { if (e.target.closest('[data-keepsel]')) e.preventDefault(); });
 document.addEventListener('submit', e => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form] && FORMS[f.dataset.form](f); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el); });
 document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if (el && INP[el.dataset.inp]) INP[el.dataset.inp](el); });
 
 daily(); render();
-fetch('/api/status').then(r => r.json()).then(d => { UI.ai = !!d.ai; if (UI.screen === 'make') render(); }).catch(() => { UI.ai = false; });
 }
 </script>
 </body>
