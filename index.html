@@ -663,7 +663,7 @@ function vHome() {
 /* ---------- アカウント ---------- */
 function vAccount() {
   const st = UI.status;
-  const warn = st && st.ephemeral ? '<div class="notebox"><p><b>管理者向け</b>　いまのサーバー設定では、Renderが再起動・再デプロイするとアカウントが消えます。環境変数 MONGODB_URI を設定すると消えなくなります。</p></div>' : '';
+  const warn = st && st.ephemeral ? '<div class="notebox"><p><b>管理者向け</b>　いまのサーバー設定では、Renderが再起動・再デプロイするとアカウントが消えます。Renderの環境変数に Upstash Redis の UPSTASH_REDIS_REST_URL と UPSTASH_REDIS_REST_TOKEN を設定すると消えなくなります。</p></div>' : '';
   if (ACC) {
     const s = { wait: '保存待ち…', saving: '保存中…', saved: 'サーバーに保存済み', error: '保存できませんでした（あとでもう一度ためします）', idle: '—' }[SYNC.state] || '—';
     const when = SYNC.at ? new Date(SYNC.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
