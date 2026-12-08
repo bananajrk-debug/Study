@@ -1,6 +1,6 @@
 {
   "name": "manabato",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "勉強で育てたモンスターで戦う陣取りバトル（試作）",
   "main": "server.js",
   "scripts": {
@@ -12,6 +12,7 @@
   "dependencies": {
     "@tesseract.js-data/jpn": "1.0.0",
     "express": "^4.21.2",
+    "ioredis": "^5.4.2",
     "mongodb": "^6.22.0",
     "pdfjs-dist": "4.10.38",
     "socket.io": "^4.8.1",
