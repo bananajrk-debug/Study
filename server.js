@@ -342,12 +342,16 @@ app.post('/api/extract', async (req, res) => {
 
 // -------------------------------------------------------------
 //  アカウント（ユーザー名・ログインID・パスワード）
-//  データの置き場所：
-//   ・MONGODB_URI が設定されていれば MongoDB（Render を再起動しても消えない）
-//   ・なければ data/accounts.json（Render の無料プランでは、再起動やデプロイで消える）
+//  データの置き場所（上から順に、設定されているものを使う）：
+//   ・UPSTASH_REDIS_REST_URL ＋ UPSTASH_REDIS_REST_TOKEN … Upstash Redis（REST）
+//   ・REDIS_URL（rediss://…） … Redis（Upstash の接続文字列でもOK）
+//   ・MONGODB_URI … MongoDB
+//   ・どれもなければ data/accounts.json（Render の無料プランでは、再起動やデプロイで消える）
+//  Redis のキーは「manabato:」で始まるので、ほかのゲームと同じデータベースを使ってもぶつからない
 // -------------------------------------------------------------
 const crypto = require('crypto');
 const fs = require('fs');
+const zlib = require('zlib');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 
 function fileStore() {
@@ -394,16 +398,74 @@ function mongoStore(uri) {
     async byToken(t) { return fromDoc(await (await col()).findOne({ tokens: { $elemMatch: { t, exp: { $gt: Date.now() } } } })); },
   };
 }
-const store = process.env.MONGODB_URI ? mongoStore(process.env.MONGODB_URI) : fileStore();
+// Redis：アカウント1つを1つのキーに（gzipで小さくして保存）。ログイン中のしるしは別のキーで、期限つき
+function redisStore(cmd, kind) {
+  const P = 'manabato:';
+  const enc = acc => zlib.gzipSync(JSON.stringify(acc)).toString('base64');
+  const dec = v => (v ? JSON.parse(zlib.gunzipSync(Buffer.from(v, 'base64')).toString('utf8')) : null);
+  return {
+    kind,
+    async get(id) { return dec(await cmd(['GET', P + 'acc:' + id])); },
+    async put(acc) { await cmd(['SET', P + 'acc:' + acc.id, enc(acc)]); },
+    async byToken(t) {
+      const id = await cmd(['GET', P + 'tok:' + t]);
+      const acc = id ? await this.get(id) : null;
+      return acc && (acc.tokens || []).some(x => x.t === t && x.exp > Date.now()) ? acc : null;
+    },
+    async addToken(t, id, exp) { await cmd(['SET', P + 'tok:' + t, id, 'PX', String(Math.max(1000, exp - Date.now()))]); },
+    async dropToken(t) { await cmd(['DEL', P + 'tok:' + t]); },
+  };
+}
+const upstashCmd = (url, token) => async args => {
+  const r = await fetch(url.replace(/\/+$/, ''), { method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify(args) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.error) throw new Error('Redis: ' + (d.error || r.status));
+  return d.result;
+};
+const redisUrlCmd = url => {
+  let cli = null;
+  return async args => {
+    if (!cli) { const Redis = require('ioredis'); cli = new Redis(url, { maxRetriesPerRequest: 2 }); cli.on('error', e => console.error('Redis:', e.message)); }
+    return cli.call(...args);
+  };
+};
+// よく使うアカウントはメモリにも置いて、データベースへの読み込み回数を減らす（無料枠の節約）
+function cached(base) {
+  const accs = new Map(), toks = new Map();
+  const remember = acc => { accs.delete(acc.id); accs.set(acc.id, acc); if (accs.size > 300) accs.delete(accs.keys().next().value); };
+  const valid = (acc, t) => acc && (acc.tokens || []).some(x => x.t === t && x.exp > Date.now());
+  return {
+    kind: base.kind,
+    async get(id) { if (accs.has(id)) return accs.get(id); const a = await base.get(id); if (a) remember(a); return a; },
+    async put(acc) { remember(acc); await base.put(acc); },
+    async byToken(t) {
+      const id = toks.get(t);
+      if (id) { const a = await this.get(id); if (valid(a, t)) return a; toks.delete(t); }
+      const a = await base.byToken(t);
+      if (valid(a, t)) { remember(a); toks.set(t, a.id); return a; }
+      return null;
+    },
+    async addToken(t, id, exp) { toks.set(t, id); if (base.addToken) await base.addToken(t, id, exp); },
+    async dropToken(t) { toks.delete(t); if (base.dropToken) await base.dropToken(t); },
+  };
+}
+const ENV = process.env;
+const store = cached(
+  ENV.UPSTASH_REDIS_REST_URL && ENV.UPSTASH_REDIS_REST_TOKEN ? redisStore(upstashCmd(ENV.UPSTASH_REDIS_REST_URL, ENV.UPSTASH_REDIS_REST_TOKEN), 'upstash')
+  : ENV.REDIS_URL ? redisStore(redisUrlCmd(ENV.REDIS_URL), 'redis')
+  : ENV.MONGODB_URI ? mongoStore(ENV.MONGODB_URI)
+  : fileStore());
+console.log('アカウントの保存先:', store.kind);
 
 const hashPw = (pw, salt) => new Promise((ok, ng) => crypto.scrypt(pw, salt, 32, (e, k) => (e ? ng(e) : ok(k.toString('hex')))));
 const sameHex = (a, b) => { const x = Buffer.from(a, 'hex'), y = Buffer.from(b, 'hex'); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const cleanName = v => String(v ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 12);
 const ID_RE = /^[A-Za-z0-9_]{4,16}$/;
 const TOKEN_DAYS = 180;
-function newToken(acc) {
-  const t = crypto.randomBytes(24).toString('hex');
-  acc.tokens = [...(acc.tokens || []).filter(x => x.exp > Date.now()), { t, exp: Date.now() + TOKEN_DAYS * 864e5 }].slice(-10);
+async function newToken(acc) {
+  const t = crypto.randomBytes(24).toString('hex'), exp = Date.now() + TOKEN_DAYS * 864e5;
+  acc.tokens = [...(acc.tokens || []).filter(x => x.exp > Date.now()), { t, exp }].slice(-10);
+  await store.addToken(t, acc.id, exp);
   return t;
 }
 function cleanSave(save) {
@@ -449,7 +511,8 @@ app.post('/api/register', wrap(async (req, res) => {
   if (await store.get(id)) throw Object.assign(userErr('そのログインIDは、もう使われています'), { status: 409 });
   const salt = crypto.randomBytes(16).toString('hex');
   const acc = { id, loginId, name: nm, salt, hash: await hashPw(password, salt), save: cleanSave(save), updated: Date.now(), created: Date.now(), tokens: [] };
-  const token = newToken(acc);
+  await store.put(acc);
+  const token = await newToken(acc);
   await store.put(acc);
   res.json({ token, ...pub(acc) });
 }));
@@ -460,7 +523,8 @@ app.post('/api/login', wrap(async (req, res) => {
   if (tooMany('login|' + req.ip + '|' + id)) throw Object.assign(userErr('ログインの試しすぎです。10分ほど待ってください'), { status: 429 });
   const acc = ID_RE.test(id) && typeof password === 'string' ? await store.get(id) : null;
   if (!acc || !sameHex(await hashPw(password, acc.salt), acc.hash)) throw Object.assign(userErr('ログインIDかパスワードがちがいます'), { status: 401 });
-  const token = newToken(acc);
+  await store.put(acc);
+  const token = await newToken(acc);
   await store.put(acc);
   res.json({ token, ...pub(acc) });
 }));
@@ -487,6 +551,7 @@ app.post('/api/profile', wrap(async (req, res) => {
 app.post('/api/logout', wrap(async (req, res) => {
   const { acc, token } = await auth(req);
   acc.tokens = (acc.tokens || []).filter(x => x.t !== token);
+  await store.dropToken(token);
   await store.put(acc);
   res.json({ ok: true });
 }));
